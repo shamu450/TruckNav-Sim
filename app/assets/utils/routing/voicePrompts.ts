@@ -4,27 +4,30 @@ import type { UnitSystem } from "~/composables/Settings";
 /**
  * Pure helpers for spoken turn-by-turn guidance.
  * Kept free of browser APIs so the announcement logic can be tested on its own.
+ *
+ * Timing is in real seconds to the turn (world metres / truck speed), not in
+ * map km: map km are scaled up to x19, so a fixed map distance can pass in
+ * under a second at highway speed.
  */
 
 const KM_PER_MILE = 1.609344;
 
 /** Announcement stages for one turn. Higher = closer to the turn. */
 export const STAGE_NONE = 0;
-export const STAGE_FAR = 1;
-export const STAGE_NEAR = 2;
-export const STAGE_NOW = 3;
+export const STAGE_WARN = 1;
+export const STAGE_NOW = 2;
 
-export interface VoiceThresholds {
-    farKm: number;
-    nearKm: number;
-    nowKm: number;
-}
-
-export function thresholdsFor(units: UnitSystem): VoiceThresholds {
-    return units === "imperial"
-        ? { farKm: KM_PER_MILE, nearKm: KM_PER_MILE / 4, nowKm: 0.1 }
-        : { farKm: 1.0, nearKm: 0.3, nowKm: 0.1 };
-}
+/** Real seconds before the turn for each announcement. Tune by ear. */
+export const WARN_SECONDS = 15;
+export const NOW_SECONDS = 4;
+/**
+ * Chain "then ..." when the following turn is this close (world metres).
+ * Distance rather than time: the truck usually slows down between the two,
+ * so the current speed overstates how soon the second turn arrives.
+ */
+export const THEN_METRES = 60;
+/** Below this speed (km/h) seconds-to-turn is meaningless; stay quiet. */
+export const MIN_SPEED_KPH = 5;
 
 /** "turn right", "take the 2nd exit at the roundabout", ... (lower case, no distance). */
 export function actionPhrase(step: DirectionStep): string | null {
@@ -62,7 +65,10 @@ export function ordinal(n: number): string {
     return words[n - 1] ?? `${n}th`;
 }
 
-/** Spoken distance, e.g. "300 metres", "1 kilometre", "a quarter mile". */
+/**
+ * Spoken distance in map units, matching what TruckNav and the in-game
+ * route advisor display, e.g. "300 metres", "6.5 kilometres", "a quarter mile".
+ */
 export function distancePhrase(km: number, units: UnitSystem): string {
     if (units === "imperial") {
         const mi = km / KM_PER_MILE;
@@ -92,52 +98,54 @@ export function nowPhrase(step: DirectionStep): string | null {
     return capitalise(action) + (step.type === "roundabout" ? "" : " now");
 }
 
+export interface VoiceInput {
+    step: DirectionStep;
+    following?: DirectionStep;
+    /** Map km to the turn (for the spoken distance). */
+    kmToTurn: number;
+    /** World metres to the turn and to the turn after it. */
+    metresToTurn: number;
+    metresToFollowing: number;
+    speedKph: number;
+    /** Highest stage already spoken for this turn. */
+    spokenStage: number;
+    units: UnitSystem;
+}
+
 export interface Announcement {
     stage: number;
     text: string;
+    /** Set when the following turn was announced too ("then ..."). */
+    alsoCoversFollowing?: boolean;
 }
 
-/**
- * Decide whether to speak for the upcoming turn.
- * @param step       the upcoming turn (directions[1])
- * @param following  the turn after it (directions[2]), for "then ..." chaining
- * @param distKm     distance to the upcoming turn
- * @param spokenStage highest stage already spoken for this turn
- */
-export function nextAnnouncement(
-    step: DirectionStep,
-    following: DirectionStep | undefined,
-    distKm: number,
-    spokenStage: number,
-    units: UnitSystem,
-): Announcement | null {
+export function secondsFor(metres: number, speedKph: number): number {
+    if (!isFinite(metres) || speedKph < MIN_SPEED_KPH) return Infinity;
+    return metres / (speedKph / 3.6);
+}
+
+/** Decide whether to speak for the upcoming turn, and what. */
+export function nextAnnouncement(input: VoiceInput): Announcement | null {
+    const { step, spokenStage } = input;
     const action = actionPhrase(step);
     if (!action) return null;
 
-    const th = thresholdsFor(units);
+    const secs = secondsFor(input.metresToTurn, input.speedKph);
 
-    if (distKm <= th.nowKm) {
+    if (secs <= NOW_SECONDS) {
         if (spokenStage >= STAGE_NOW) return null;
         let text = nowPhrase(step);
         if (!text) return null;
-        const then = thenPhrase(step, following);
+        const then = thenPhrase(input);
         if (then) text += `, ${then}`;
-        return { stage: STAGE_NOW, text };
+        return { stage: STAGE_NOW, text, alsoCoversFollowing: !!then };
     }
 
-    if (distKm <= th.nearKm) {
-        if (spokenStage >= STAGE_NEAR) return null;
+    if (secs <= WARN_SECONDS) {
+        if (spokenStage >= STAGE_WARN) return null;
         return {
-            stage: STAGE_NEAR,
-            text: `In ${distancePhrase(distKm, units)}, ${action}`,
-        };
-    }
-
-    if (distKm <= th.farKm) {
-        if (spokenStage >= STAGE_FAR) return null;
-        return {
-            stage: STAGE_FAR,
-            text: `In ${distancePhrase(distKm, units)}, ${action}`,
+            stage: STAGE_WARN,
+            text: `In ${distancePhrase(input.kmToTurn, input.units)}, ${action}`,
         };
     }
 
@@ -145,18 +153,14 @@ export function nextAnnouncement(
 }
 
 /** "then turn left" when the next turn comes very soon after this one. */
-function thenPhrase(
-    step: DirectionStep,
-    following: DirectionStep | undefined,
-): string | null {
+function thenPhrase(input: VoiceInput): string | null {
+    const { step, following } = input;
     if (!following || step.type === "destination") return null;
-    if (step.cumulativeKm === undefined || following.cumulativeKm === undefined)
-        return null;
-    const gap = following.cumulativeKm - step.cumulativeKm;
-    if (gap > 0.25) return null;
+    if (following.type === "destination") return null;
+    const gap = input.metresToFollowing - input.metresToTurn;
+    if (!isFinite(gap) || gap > THEN_METRES) return null;
     const action = actionPhrase(following);
-    if (!action || following.type === "destination") return null;
-    return `then ${action}`;
+    return action ? `then ${action}` : null;
 }
 
 function capitalise(s: string): string {

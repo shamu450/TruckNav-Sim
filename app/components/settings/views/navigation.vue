@@ -1,7 +1,11 @@
 <script lang="ts" setup>
 import { generateTruckIcon } from "~/assets/utils/map/markers";
 import { anim } from "~/assets/utils/animations/anim";
-import { speak } from "~/composables/VoiceGuidance";
+import {
+    speak,
+    stopSpeaking,
+    unlockAudio,
+} from "~/composables/VoiceGuidance";
 
 const {
     settings,
@@ -44,8 +48,10 @@ function toggleVoiceGuidance() {
     const next = !hasVoiceGuidance.value;
     updateGlobal("voiceGuidance", next);
     // This tap also unlocks speech on mobile browsers.
-    if (next) speak("Voice guidance on");
-    else window.speechSynthesis?.cancel();
+    if (next) {
+        unlockAudio();
+        speak("Voice guidance on");
+    } else stopSpeaking();
 }
 
 function toggleDrawTurnNavigation() {

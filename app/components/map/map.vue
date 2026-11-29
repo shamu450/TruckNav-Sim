@@ -118,13 +118,22 @@ const {
     routeFound,
     fullRouteDirections,
     nextTurnDistance,
+    nextTurnWorldMetres,
+    followingTurnWorldMetres,
 } = useRouteController(map, adjacency, nodeCoords, stopNavigationMode);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
 
 // Spoken turn-by-turn directions (browser text-to-speech)
-useVoiceGuidance(fullRouteDirections, nextTurnDistance, isNavigating);
+useVoiceGuidance({
+    directions: fullRouteDirections,
+    kmToTurn: nextTurnDistance,
+    metresToTurn: nextTurnWorldMetres,
+    metresToFollowing: followingTurnWorldMetres,
+    speedKph: truckSpeed,
+    isNavigating,
+});
 const { t } = useTranslations();
 
 let routeTimer: ReturnType<typeof setTimeout> | null = null;

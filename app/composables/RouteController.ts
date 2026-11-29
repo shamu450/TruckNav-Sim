@@ -14,6 +14,14 @@ import {
     generateDirectionsList,
     type DirectionStep,
 } from "~/assets/utils/routing/directions";
+import {
+    measureTurnProgress,
+    segmentFraction,
+} from "~/assets/utils/routing/turnProgress";
+import {
+    convertGeoToAts,
+    convertGeoToEts2,
+} from "~/assets/utils/map/converters";
 
 import RouteWorker from "~/workers/route.worker?worker&inline";
 import { clearTurnArrows, drawTurnArrows } from "~/assets/utils/map/turnArrows";
@@ -70,6 +78,10 @@ export const useRouteController = (
 
     const fullRouteDirections = ref<DirectionStep[]>([]);
     const nextTurnDistance = ref<number>(0);
+    // For voice guidance: world metres (what the truck actually drives at its
+    // speedometer speed) to the next turn and the one after it.
+    const nextTurnWorldMetres = ref<number>(Infinity);
+    const followingTurnWorldMetres = ref<number>(Infinity);
 
     const waypointList = ref<[number, number][]>([]);
     const snappedWaypointNodeIds = ref<number[]>([]);
@@ -360,6 +372,10 @@ export const useRouteController = (
                     lastStop[0],
                     lastStop[1],
                 );
+
+                // Unknown until the next position update measures it.
+                nextTurnWorldMetres.value = Infinity;
+                followingTurnWorldMetres.value = Infinity;
 
                 fullRouteDirections.value = generateDirectionsList(
                     result.nodeSequence,
@@ -1083,7 +1099,33 @@ export const useRouteController = (
             const upcomingTurn = fullRouteDirections.value[1];
 
             if (upcomingTurn && upcomingTurn.cumulativeKm !== undefined) {
-                const distKm = upcomingTurn.cumulativeKm - currentKm;
+                // Interpolate inside the current segment so the distance keeps
+                // counting down between route points.
+                const followingTurn = fullRouteDirections.value[2];
+                const targets = [upcomingTurn.cumulativeKm];
+                if (followingTurn?.cumulativeKm !== undefined)
+                    targets.push(followingTurn.cumulativeKm);
+                const toWorld =
+                    settings.value.selectedGame === "ats"
+                        ? (p: [number, number]) => convertGeoToAts(p[0], p[1])
+                        : (p: [number, number]) => convertGeoToEts2(p[0], p[1]);
+                const progress = measureTurnProgress(
+                    path,
+                    cache,
+                    bestIndex,
+                    segmentFraction(
+                        truckCoords,
+                        path[bestIndex]!,
+                        path[bestIndex + 1]!,
+                    ),
+                    targets,
+                    toWorld,
+                );
+                nextTurnWorldMetres.value = progress.metresTo[0] ?? Infinity;
+                followingTurnWorldMetres.value =
+                    progress.metresTo[1] ?? Infinity;
+
+                const distKm = progress.kmTo[0] ?? 0;
                 const distRounded = +distKm.toFixed(1);
 
                 nextTurnDistance.value = isNaN(distRounded)
@@ -1117,6 +1159,8 @@ export const useRouteController = (
             }
         } else {
             nextTurnDistance.value = 0;
+            nextTurnWorldMetres.value = Infinity;
+            followingTurnWorldMetres.value = Infinity;
         }
 
         const now = Date.now();
@@ -1173,6 +1217,8 @@ export const useRouteController = (
         stopNavigationMode();
 
         nextTurnDistance.value = 0;
+        nextTurnWorldMetres.value = Infinity;
+        followingTurnWorldMetres.value = Infinity;
         lastMathPos.value = null;
     }
 
@@ -1190,6 +1236,8 @@ export const useRouteController = (
         isRouteActive,
         fullRouteDirections,
         nextTurnDistance,
+        nextTurnWorldMetres,
+        followingTurnWorldMetres,
         initWorkerData,
         destroyWorker,
         waypointList,
