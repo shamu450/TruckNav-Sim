@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { generateTruckIcon } from "~/assets/utils/map/markers";
 import { anim } from "~/assets/utils/animations/anim";
+import { speak } from "~/composables/VoiceGuidance";
 
 const {
     settings,
@@ -35,6 +36,16 @@ if (activeTab) {
 
 function toggleGuidedNavigation() {
     updateProfile("hasTurnNavigation", !hasGuidedNavigation.value);
+}
+
+const hasVoiceGuidance = computed(() => settings.value.voiceGuidance === true);
+
+function toggleVoiceGuidance() {
+    const next = !hasVoiceGuidance.value;
+    updateGlobal("voiceGuidance", next);
+    // This tap also unlocks speech on mobile browsers.
+    if (next) speak("Voice guidance on");
+    else window.speechSynthesis?.cancel();
 }
 
 function toggleDrawTurnNavigation() {
@@ -103,6 +114,23 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
                         </div>
 
                         <Switch :is-active="hasGuidedNavigation" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleVoiceGuidance"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:volume-2" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.voiceGuidance") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasVoiceGuidance" />
                     </div>
 
                     <div class="small-separator"></div>

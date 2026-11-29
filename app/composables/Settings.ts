@@ -61,6 +61,7 @@ export interface AppSettingsState {
     uiScale: number;
 
     autoStartNav: boolean;
+    voiceGuidance: boolean;
 }
 
 const DEFAULT_PROFILE: GameProfile = {
@@ -107,6 +108,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     routeTimeMode: "game",
     uiScale: 100,
     autoStartNav: false,
+    voiceGuidance: false,
 };
 
 const STORAGE_KEY = "truck-nav-settings";

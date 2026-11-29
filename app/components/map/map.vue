@@ -122,6 +122,9 @@ const {
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
+
+// Spoken turn-by-turn directions (browser text-to-speech)
+useVoiceGuidance(fullRouteDirections, nextTurnDistance, isNavigating);
 const { t } = useTranslations();
 
 let routeTimer: ReturnType<typeof setTimeout> | null = null;
