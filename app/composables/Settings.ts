@@ -66,6 +66,7 @@ export interface AppSettingsState {
     voiceWarnSeconds: number;
     voiceNowSeconds: number;
     keepHeadphonesAwake: boolean;
+    autoRecenterSeconds: number;
     autoSleepStops: boolean;
     autoFuelStops: boolean;
     sleepBufferMinutes: number;
@@ -121,6 +122,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     voiceWarnSeconds: 20,
     voiceNowSeconds: 7,
     keepHeadphonesAwake: true,
+    autoRecenterSeconds: 0,
     autoSleepStops: false,
     autoFuelStops: false,
     sleepBufferMinutes: 60,

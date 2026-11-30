@@ -374,6 +374,28 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
                     <div class="items-wrapper-stacked">
                         <div class="preview-increase">
                             <IncreaseOption
+                                :option-title="t('settings.autoRecenterSeconds')"
+                                setting-name="autoRecenterSeconds"
+                                :max-value="60"
+                                :min-value="0"
+                                :amount="5"
+                                unit="s"
+                            >
+                                <template #icon>
+                                    <div class="icon-wrapper">
+                                        <Icon
+                                            name="lucide:locate-fixed"
+                                            class="icon"
+                                        />
+                                    </div>
+                                </template>
+                            </IncreaseOption>
+                        </div>
+                    </div>
+
+                    <div class="items-wrapper-stacked">
+                        <div class="preview-increase">
+                            <IncreaseOption
                                 option-title="App Sizing"
                                 setting-name="uiScale"
                                 :max-value="125"

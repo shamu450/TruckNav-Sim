@@ -3,6 +3,7 @@ import type { Ref } from "vue";
 import type { Map } from "maplibre-gl";
 
 export const useMapCamera = (map: Ref<Map | null>) => {
+    const { settings } = useSettings();
     const isCameraLocked = ref(false);
     const isNavigating = ref(false);
 
@@ -201,11 +202,14 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         const onUserInteractionEnd = () => {
             if (autoLockTimer) clearTimeout(autoLockTimer);
 
-            if (isHeadingActive.value || isNorthActive.value) {
+            // Snap back to the truck only if the user asked for that
+            // (Settings > Navigation > Auto-recenter after; 0 = never).
+            const delaySec = settings.value.autoRecenterSeconds ?? 0;
+            if (delaySec > 0 && (isHeadingActive.value || isNorthActive.value)) {
                 autoLockTimer = setTimeout(() => {
                     autoLockTimer = null;
                     resumeCameraLock();
-                }, 2300);
+                }, delaySec * 1000);
             }
         };
 
@@ -253,6 +257,9 @@ export const useMapCamera = (map: Ref<Map | null>) => {
                 zoom: map.value.getZoom(),
                 padding: getPadding(),
             });
+        } else if (!isCameraLocked.value) {
+            // Map was moved away: bring it back to the truck.
+            resumeCameraLock();
         } else {
             isNorthActive.value = false;
             isCameraLocked.value = false;
@@ -278,6 +285,9 @@ export const useMapCamera = (map: Ref<Map | null>) => {
                 duration: 700,
                 padding: getPadding(),
             });
+        } else if (!isCameraLocked.value) {
+            // Map was moved away: bring it back to the truck.
+            resumeCameraLock();
         } else {
             isHeadingActive.value = false;
             isCameraLocked.value = false;
