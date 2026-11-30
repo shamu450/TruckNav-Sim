@@ -52,7 +52,7 @@ const DIRECT_ENOUGH = 2;
  * parking stops): 170 added <= 100 world m, 83 added > 2 km, few between.
  */
 const MAX_DETOUR_METRES = 1500;
-const DETOUR_CANDIDATES = 5;
+const DETOUR_CANDIDATES = 8;
 
 export const useStopPlanner = (opts: {
     currentRoutePath: ShallowRef<LngLat[] | null>;
@@ -335,8 +335,17 @@ export const useStopPlanner = (opts: {
                     preferredFrom,
                     win.to,
                 );
-                if (!candidates.length && preferredFrom > from)
-                    candidates = await findIn(kind, path, from, win.to);
+                // Earlier stops come after the preferred ones, so a same-side
+                // stop before the preferred stretch still beats a far-side one
+                // inside it.
+                if (preferredFrom > from) {
+                    const seen = new Set(
+                        candidates.map((c) => `${c.coords[0]},${c.coords[1]}`),
+                    );
+                    for (const c of await findIn(kind, path, from, win.to))
+                        if (!seen.has(`${c.coords[0]},${c.coords[1]}`))
+                            candidates.push(c);
+                }
 
                 if (!candidates.length) {
                     notify(
