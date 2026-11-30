@@ -387,6 +387,7 @@ export const useRouteController = (
                     result.sequenceManeuvers,
                     result.sequenceExits,
                     nodeCoords,
+                    result.sequenceHasChoice,
                 );
 
                 if (fullRouteDirections.value.length > 1) {

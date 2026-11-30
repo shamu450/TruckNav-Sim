@@ -139,6 +139,7 @@ export function secondsFor(metres: number, speedKph: number): number {
 /** Decide whether to speak for the upcoming turn, and what. */
 export function nextAnnouncement(input: VoiceInput): Announcement | null {
     const { step, spokenStage } = input;
+    if (!isWorthSaying(step)) return null;
     const action = actionPhrase(step);
     if (!action) return null;
 
@@ -168,6 +169,15 @@ export function nextAnnouncement(input: VoiceInput): Announcement | null {
     return null;
 }
 
+/**
+ * Instructions where the road only bends (no branch, so no choice) are not
+ * spoken. Roundabouts always are: the exit number matters either way.
+ */
+export function isWorthSaying(step: DirectionStep): boolean {
+    if (step.type === "roundabout" || step.type === "destination") return true;
+    return step.hasChoice !== false;
+}
+
 /** "then turn left" when the next turn comes very soon after this one. */
 function thenPhrase(input: VoiceInput): string | null {
     const { step, following } = input;
@@ -175,6 +185,7 @@ function thenPhrase(input: VoiceInput): string | null {
     if (following.type === "destination") return null;
     const gap = input.metresToFollowing - input.metresToTurn;
     if (!isFinite(gap) || gap > THEN_METRES) return null;
+    if (!isWorthSaying(following)) return null;
     const action = actionPhrase(following);
     return action ? `then ${action}` : null;
 }

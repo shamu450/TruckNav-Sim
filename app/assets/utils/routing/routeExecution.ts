@@ -375,6 +375,28 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
         sequenceExits[i] = exitNum;
     }
 
+    // 1 where the road really branches at this node or one of the two route
+    // nodes before it (ignoring the way back). Instructions without a branch
+    // are where the road only bends, e.g. a "take the exit" on a curve with no
+    // other way to go; voice guidance stays quiet for those.
+    const branchesAt = (k: number) => {
+        const node = nodeSequence[k]!;
+        const cameFrom = k > 0 ? nodeSequence[k - 1] : undefined;
+        const targets = new Set<number>();
+        for (const edge of adjacency.get(node) ?? []) {
+            if (edge.to !== cameFrom) targets.add(edge.to);
+        }
+        return targets.size >= 2;
+    };
+    const sequenceHasChoice = new Uint8Array(nodeSequence.length);
+    for (let i = 0; i < nodeSequence.length - 1; i++) {
+        if (!sequenceManeuvers[i]) continue;
+        sequenceHasChoice[i] =
+            branchesAt(i) || (i >= 1 && branchesAt(i - 1)) || (i >= 2 && branchesAt(i - 2))
+                ? 1
+                : 0;
+    }
+
     self.postMessage(
         {
             type: "RESULT",
@@ -385,6 +407,7 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
                 nodeKms,
                 sequenceManeuvers,
                 sequenceExits,
+                sequenceHasChoice,
                 snappedNodeIds: snappedNodeIds || [],
                 skippedWaypoints: skippedWaypoints || [],
                 endId: nodeSequence[nodeSequence.length - 1],
@@ -395,6 +418,7 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
             nodeKms.buffer,
             sequenceManeuvers.buffer,
             sequenceExits.buffer,
+            sequenceHasChoice.buffer,
         ],
     );
 }

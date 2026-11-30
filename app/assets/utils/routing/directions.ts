@@ -22,6 +22,11 @@ export interface DirectionStep {
     exitCount?: number;
     cumulativeKm?: number;
     exitCumulativeKm?: number;
+    /**
+     * False when the road does not actually branch here (it only bends), so
+     * there is no real choice to make. Undefined when unknown.
+     */
+    hasChoice?: boolean;
 }
 
 export function generateDirectionsList(
@@ -30,6 +35,7 @@ export function generateDirectionsList(
     sequenceManeuvers: Int8Array,
     sequenceExits: Int8Array,
     nodeCoords: Map<number, [number, number]>,
+    sequenceHasChoice?: Uint8Array,
 ): DirectionStep[] {
     const steps: DirectionStep[] = [];
     if (nodeSequence.length < 2) return steps;
@@ -114,6 +120,9 @@ export function generateDirectionsList(
                     coords: nodeCoords.get(curr!) || [0, 0],
                     exitCoords: nodeCoords.get(next!) || [0, 0],
                     exitCount: exitCount,
+                    hasChoice: sequenceHasChoice
+                        ? sequenceHasChoice[i] === 1
+                        : undefined,
                 });
                 lastStepKm = nodeKms[i]!;
             }

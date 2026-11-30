@@ -199,7 +199,9 @@ export const useVoiceGuidance = (opts: {
             if (opts.measuredTurnId.value !== step.id) return;
 
             const following = opts.directions.value[2];
-            debug.next = `${step.type}: ${actionPhrase(step) ?? "-"}`;
+            debug.next =
+                `${step.type}: ${actionPhrase(step) ?? "-"}` +
+                (step.hasChoice === false ? " (road only bends: silent)" : "");
             debug.kmToTurn = opts.kmToTurn.value;
             debug.metresToTurn = opts.metresToTurn.value;
             debug.speedKph = opts.speedKph.value;
