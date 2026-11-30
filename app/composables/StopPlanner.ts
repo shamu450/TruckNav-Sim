@@ -29,7 +29,9 @@ export type StopType = "sleep" | "fuel" | "service";
 const METRES_PER_DEGREE = (300000 * Math.PI) / 180;
 const BOX_PAD_DEG = 400 / METRES_PER_DEGREE;
 /** Skip a stop if an existing stop is already this close (world metres). */
-const DUPLICATE_METRES = 500;
+// World metres: ETS2 is compressed (x19 open road, x3 city), so 500 m
+// world already spans much of a city. 40 m means "the same facility".
+const DUPLICATE_METRES = 40;
 const MAX_AUTO_STOPS = 6;
 /** Service search along a route: map km per chunk of route scanned. */
 const SERVICE_CHUNK_KM = 150;
@@ -266,7 +268,11 @@ export const useStopPlanner = (opts: {
                     notify(
                         type === "sleep"
                             ? "No parking found near the route in time"
-                            : "No fuel station found near the route in time",
+                            : `No fuel station near the route in the next ${Math.round(
+                                  Math.max(0, available),
+                              )} kilometres (fuel range ${Math.round(
+                                  opts.fuelRange.value,
+                              )})`,
                     );
                     break;
                 }
