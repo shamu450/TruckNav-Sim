@@ -106,7 +106,7 @@ export function nowPhrase(step: DirectionStep): string | null {
     if (step.type === "destination") return "Your destination is just ahead";
     const action = actionPhrase(step);
     if (!action) return null;
-    return capitalise(action) + (step.type === "roundabout" ? "" : " now");
+    return capitalise(action);
 }
 
 export interface VoiceInput {
