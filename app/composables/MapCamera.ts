@@ -121,9 +121,17 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
     /** True while the user is pinch/scroll zooming: pause following. */
     let isUserZooming = false;
+    /**
+     * Time of the last user zoom event. Following resumes 0.6 s after it even
+     * if "zoomend" never arrives (an interrupted gesture must not leave the
+     * map un-followed for good).
+     */
+    let lastUserZoomAt = 0;
 
     const renderLoop = (timestamp: number) => {
         const now = performance.now();
+
+        if (isUserZooming && now - lastUserZoomAt > 600) isUserZooming = false;
 
         if (map.value && targetCoords && previousCoords && currentTruckCoords) {
             const elapsed = now - lastTargetUpdateTime;
@@ -187,6 +195,17 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         }
     };
 
+    const truckIsOnScreen = () => {
+        if (!map.value || !currentTruckCoords) return false;
+        const { x, y } = map.value.project(currentTruckCoords);
+        const c = map.value.getContainer();
+        const mx = c.clientWidth * 0.05;
+        const my = c.clientHeight * 0.05;
+        return (
+            x >= mx && x <= c.clientWidth - mx && y >= my && y <= c.clientHeight - my
+        );
+    };
+
     const initCameraListeners = () => {
         if (!map.value) return;
         startRenderLoop();
@@ -226,16 +245,26 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         // or wheel) just pauses following while the gesture runs, so zooming
         // out to see more road keeps the truck in view.
         map.value.on("dragstart", onUserInteractionStart);
-        map.value.on("zoomstart", (e: any) => {
-            if (e.originalEvent) isUserZooming = true;
-        });
+        const onUserZoom = (e: any) => {
+            if (!e.originalEvent) return;
+            isUserZooming = true;
+            lastUserZoomAt = performance.now();
+        };
+        map.value.on("zoomstart", onUserZoom);
+        map.value.on("zoom", onUserZoom);
         map.value.on("zoomend", () => {
             isUserZooming = false;
         });
 
         map.value.on("mouseup", onUserInteractionEnd);
         map.value.on("touchend", onUserInteractionEnd);
-        map.value.on("dragend", onUserInteractionEnd);
+        // A drag that leaves the truck on screen was incidental (often the
+        // tail of a pinch, when one finger lifts first): keep following. Only
+        // a drag that moves the truck off screen means "let me look around".
+        map.value.on("dragend", () => {
+            if (truckIsOnScreen()) resumeCameraLock();
+            else onUserInteractionEnd();
+        });
     };
 
     const easeCameraTo = (options: any) => {
