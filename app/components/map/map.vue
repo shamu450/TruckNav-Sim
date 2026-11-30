@@ -133,6 +133,7 @@ const {
     currentRouteIndex,
     waypointList,
     pinStop,
+    removeWaypointAtIndex,
 } = useRouteController(map, adjacency, nodeCoords, stopNavigationMode);
 
 // Settings Controller
@@ -170,6 +171,20 @@ const {
     isCalculating: isCalculatingRoute,
     graph: { adjacency, nodeCoords, getClosestNodes },
     pinStop,
+    removeStop: async (coords) => {
+        if (!truckCoords.value) return;
+        const idx = waypointList.value.findIndex(
+            (w) => w[0] === coords[0] && w[1] === coords[1],
+        );
+        if (idx < 0) return;
+        await removeWaypointAtIndex(
+            idx,
+            truckCoords.value,
+            truckHeading.value,
+            scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+            averageSpeed.value,
+        );
+    },
     routeTo: async (coords) => {
         if (!truckCoords.value) return;
         await handleRouteClick(

@@ -46,6 +46,13 @@ const NEAREST_RADII_METRES = [3000, 8000, 20000, 40000];
 const NEAREST_ROUTE_TRIES = 3;
 /** Accept the first route if it is at most this x straight-line distance. */
 const DIRECT_ENOUGH = 2;
+/**
+ * A stop on your side of the road adds almost nothing; one on the far side
+ * means driving on to a junction and back. Measured on the ETS2 graph (300
+ * parking stops): 170 added <= 100 world m, 83 added > 2 km, few between.
+ */
+const MAX_DETOUR_METRES = 1500;
+const DETOUR_CANDIDATES = 5;
 
 export const useStopPlanner = (opts: {
     currentRoutePath: ShallowRef<LngLat[] | null>;
@@ -56,6 +63,8 @@ export const useStopPlanner = (opts: {
     insertStop: (coords: LngLat) => Promise<void>;
     /** Mark a stop so TruckNav never drops it for a turnaround after it. */
     pinStop: (coords: LngLat) => void;
+    /** Remove a stop that was just added (too long a detour). */
+    removeStop: (coords: LngLat) => Promise<void>;
     /** TruckNav's road graph, to move stops onto drivable road points. */
     graph: {
         adjacency: Map<number, { to: number; hOut?: number }[]>;
@@ -191,16 +200,34 @@ export const useStopPlanner = (opts: {
     async function insertFirstWorking(
         candidates: StopChoice[],
     ): Promise<StopChoice | null | "duplicate"> {
-        let tried = 0;
+        // Pass 1: TruckNav's normal rules, and the stop must not add a big
+        // detour (i.e. it is on our side of the road). Best candidate first.
+        await waitUntilIdle();
+        const before = routeWorldMetres();
+        const tooFar: { c: StopChoice; road: LngLat; added: number }[] = [];
+        const roads: { c: StopChoice; road: LngLat }[] = [];
         for (const c of candidates) {
-            if (tried >= 3) break;
+            if (roads.length >= DETOUR_CANDIDATES) break;
             const road = toRoadPoint(c);
             if (!road) continue;
             if (isDuplicate(road)) return "duplicate";
-            tried++;
-            opts.pinStop(road);
-            if (await insertConfirmed(road)) return { ...c, coords: road };
+            roads.push({ c, road });
+            if (!(await insertConfirmed(road))) continue;
+            const added = routeWorldMetres() - before;
+            if (added <= MAX_DETOUR_METRES) return { ...c, coords: road };
+            tooFar.push({ c, road, added });
+            await waitUntilIdle();
+            await opts.removeStop(road);
         }
+
+        // Pass 2: nothing on our side. Take the smallest detour, and keep it
+        // even if leaving needs a turnaround (e.g. a garage yard).
+        tooFar.sort((a, b) => a.added - b.added);
+        const fallback = tooFar[0] ?? roads[0];
+        if (!fallback) return null;
+        opts.pinStop(fallback.road);
+        if (await insertConfirmed(fallback.road))
+            return { ...fallback.c, coords: fallback.road };
         return null;
     }
 
