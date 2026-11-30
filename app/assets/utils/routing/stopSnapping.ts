@@ -82,12 +82,33 @@ export function mainRoadNetwork(
 /** Same widening search RouteController uses to snap a waypoint. */
 const ROUTE_SNAP_RADII = [0.001, 0.003, 0.015, 0.05, 0.1];
 
+/** Compass degrees from a RoadEdge heading in radians (east = 0, CCW). */
+const toCompass = (rad: number) =>
+    ((((90 - (rad * 180) / Math.PI) % 360) + 360) % 360);
+
 export function snapStopToRoad(
     stop: LngLat,
     getClosestNodes: (p: LngLat, limit: number, radiusDeg: number) => number[],
     nodeCoords: Map<number, LngLat>,
     main: Set<number>,
+    /**
+     * Compass bearing of the route where the stop is. When given, only road
+     * points with a road leaving in roughly that direction are used, so a
+     * stop beside a motorway is not put on the opposite carriageway.
+     */
+    routeBearing?: number,
+    adjacency?: Map<number, { to: number; hOut?: number }[]>,
 ): LngLat | null {
+    const aligned = (n: number) => {
+        if (routeBearing === undefined || !adjacency) return true;
+        return (adjacency.get(n) ?? []).some((e) => {
+            if (e.hOut === undefined) return false;
+            let d = Math.abs(toCompass(e.hOut) - routeBearing);
+            if (d > 180) d = 360 - d;
+            return d < 90;
+        });
+    };
+
     // What TruckNav would snap a waypoint at `p` to.
     const routeSnap = (p: LngLat) => {
         for (const r of ROUTE_SNAP_RADII) {
@@ -100,11 +121,12 @@ export function snapStopToRoad(
     for (const radius of [0.003, 0.015, 0.05]) {
         const candidates = getClosestNodes(stop, 60, radius);
         for (const n of candidates) {
-            if (!main.has(n)) continue;
+            if (!main.has(n) || !aligned(n)) continue;
             const pos = nodeCoords.get(n);
             if (!pos) continue;
             // Every road point the route might end on there must be drivable.
-            if (routeSnap(pos).every((m) => main.has(m))) return pos;
+            if (routeSnap(pos).every((m) => main.has(m) && aligned(m)))
+                return pos;
         }
     }
     return null;

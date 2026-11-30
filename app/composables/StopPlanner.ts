@@ -21,6 +21,7 @@ import {
     type StopChoice,
 } from "~/assets/utils/routing/stopPlanner";
 import { speakNotice } from "~/composables/VoiceGuidance";
+import { getBearing } from "~/assets/utils/map/maths";
 import {
     mainRoadNetwork,
     snapStopToRoad,
@@ -53,9 +54,11 @@ export const useStopPlanner = (opts: {
     waypointList: Ref<LngLat[]>;
     isRouteActive: Ref<boolean>;
     insertStop: (coords: LngLat) => Promise<void>;
+    /** Mark a stop so TruckNav never drops it for a turnaround after it. */
+    pinStop: (coords: LngLat) => void;
     /** TruckNav's road graph, to move stops onto drivable road points. */
     graph: {
-        adjacency: Map<number, { to: number }[]>;
+        adjacency: Map<number, { to: number; hOut?: number }[]>;
         nodeCoords: Map<number, LngLat>;
         getClosestNodes: (p: LngLat, limit: number, radiusDeg: number) => number[];
     };
@@ -159,14 +162,29 @@ export const useStopPlanner = (opts: {
     let mainNetwork: Set<number> | null = null;
     let mainNetworkSize = -1;
 
+    /** Compass bearing of the current route around a path index. */
+    function routeBearingAt(i: number): number | undefined {
+        const path = opts.currentRoutePath.value;
+        if (!path || path.length < 2) return undefined;
+        const a = path[Math.max(0, i - 2)]!;
+        const b = path[Math.min(path.length - 1, i + 2)]!;
+        if (a[0] === b[0] && a[1] === b[1]) return undefined;
+        return getBearing(a, b);
+    }
+
     /** Stop position moved onto a road point the route can reach and leave. */
-    function toRoadPoint(coords: LngLat): LngLat | null {
+    function toRoadPoint(c: StopChoice): LngLat | null {
         const { adjacency, nodeCoords, getClosestNodes } = opts.graph;
         if (!mainNetwork || mainNetworkSize !== adjacency.size) {
             mainNetwork = mainRoadNetwork(adjacency, nodeCoords.keys());
             mainNetworkSize = adjacency.size;
         }
-        return snapStopToRoad(coords, getClosestNodes, nodeCoords, mainNetwork);
+        const bearing = routeBearingAt(c.routeIndex);
+        return (
+            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, mainNetwork, bearing, adjacency) ??
+            // No same-direction road point: fall back to any drivable one.
+            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, mainNetwork)
+        );
     }
 
     /** Try candidates best first (up to 3); returns the one added, if any. */
@@ -176,10 +194,11 @@ export const useStopPlanner = (opts: {
         let tried = 0;
         for (const c of candidates) {
             if (tried >= 3) break;
-            const road = toRoadPoint(c.coords);
+            const road = toRoadPoint(c);
             if (!road) continue;
             if (isDuplicate(road)) return "duplicate";
             tried++;
+            opts.pinStop(road);
             if (await insertConfirmed(road)) return { ...c, coords: road };
         }
         return null;

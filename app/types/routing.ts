@@ -33,6 +33,12 @@ export interface CalcMultiRoutePayload {
     selectedGame: "ets2" | "ats";
     sdkScale: number;
     avgSpeed: number;
+    /**
+     * Per waypoint: true = never drop it for needing a U-turn after it
+     * (stops added by the app at facilities, where turning round in the
+     * yard is normal). Missing = TruckNav's default behaviour.
+     */
+    pinnedWaypoints?: boolean[];
 }
 
 export interface NodeIndexItem {

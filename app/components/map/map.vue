@@ -132,6 +132,7 @@ const {
     routeStatsCache,
     currentRouteIndex,
     waypointList,
+    pinStop,
 } = useRouteController(map, adjacency, nodeCoords, stopNavigationMode);
 
 // Settings Controller
@@ -168,6 +169,7 @@ const {
     fuelRange,
     isCalculating: isCalculatingRoute,
     graph: { adjacency, nodeCoords, getClosestNodes },
+    pinStop,
     routeTo: async (coords) => {
         if (!truckCoords.value) return;
         await handleRouteClick(

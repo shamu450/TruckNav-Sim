@@ -21,6 +21,8 @@ export interface SavedJob {
     key: string;
     initialMinutes: number;
     lastRoute: [number, number][] | null;
+    /** Keys ("lng,lat") of stops added by the app; see RouteController. */
+    pinnedStops?: string[];
 }
 
 export interface GameProfile {

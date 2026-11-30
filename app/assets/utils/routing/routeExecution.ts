@@ -192,6 +192,7 @@ export function executeMultiRoute(
         heading,
         startType,
         ownedDlcs,
+        pinnedWaypoints,
     } = payload;
 
     const finishedSegments: TripSegment[] = [];
@@ -219,8 +220,14 @@ export function executeMultiRoute(
 
         const previousSegment = finishedSegments[finishedSegments.length - 1];
 
+        const previousIsPinned =
+            pinnedWaypoints?.[
+                waypointIndicesForSegments[waypointIndicesForSegments.length - 1]!
+            ] === true;
+
         if (
             previousSegment &&
+            !previousIsPinned &&
             routeHasIllegalUTurn(
                 adjacency,
                 previousSegment.arrivalHeadingRad,

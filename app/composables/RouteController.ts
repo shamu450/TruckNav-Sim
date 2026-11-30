@@ -87,6 +87,22 @@ export const useRouteController = (
     const nextTurnMeasuredId = ref<number | null>(null);
 
     const waypointList = ref<[number, number][]>([]);
+    // Stops the app added at facilities (sleep / fuel / service). TruckNav
+    // never drops these for needing a turnaround after them. Saved with the
+    // job so they survive a reload.
+    const pinnedStopKeys = new Set<string>();
+    const stopKey = (c: [number, number]) =>
+        `${Number(c[0]).toFixed(6)},${Number(c[1]).toFixed(6)}`;
+    function isPinnedStop(c: [number, number]) {
+        const k = stopKey(c);
+        return (
+            pinnedStopKeys.has(k) ||
+            (activeSettings.value.lastJob?.pinnedStops ?? []).includes(k)
+        );
+    }
+    function pinStop(c: [number, number]) {
+        pinnedStopKeys.add(stopKey(c));
+    }
     const snappedWaypointNodeIds = ref<number[]>([]);
 
     function updateRouteEta(gameHours: number, realHours: number) {
@@ -147,6 +163,9 @@ export const useRouteController = (
             key: jobKey,
             initialMinutes,
             lastRoute: [...waypointList.value],
+            pinnedStops: waypointList.value
+                .filter((w) => isPinnedStop(w))
+                .map((w) => stopKey(w)),
         });
     }
 
@@ -476,6 +495,9 @@ export const useRouteController = (
                     selectedGame: settings.value.selectedGame,
                     sdkScale: Number(sdkScale),
                     avgSpeed: Number(avgSpeed),
+                    pinnedWaypoints: cleanCoords.map((c) =>
+                        isPinnedStop(c as [number, number]),
+                    ),
                 },
             });
         });
@@ -1252,6 +1274,7 @@ export const useRouteController = (
         initWorkerData,
         destroyWorker,
         waypointList,
+        pinStop,
         removeWaypointAtIndex,
         setupRouteLayer,
         handleMultiRouteCalculation,
