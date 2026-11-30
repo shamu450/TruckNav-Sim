@@ -119,6 +119,9 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         markerEl.style.transform = `translate(-50%, -50%) translate(${pos.x}px, ${pos.y}px) rotateX(${effectivePitch}deg) rotateZ(${screenRot}deg)`;
     };
 
+    /** True while the user is pinch/scroll zooming: pause following. */
+    let isUserZooming = false;
+
     const renderLoop = (timestamp: number) => {
         const now = performance.now();
 
@@ -140,8 +143,14 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
             const isCurrentlyEasing = now < easingUntil;
 
+            // Keep the truck icon moving even when the map is not following
+            // (it was only redrawn on map render events, which stop when the
+            // camera is unlocked and idle).
+            if (!isCameraLocked.value || isUserZooming) updateMarkerTransform();
+
             if (
                 isCameraLocked.value &&
+                !isUserZooming &&
                 !isCurrentlyEasing &&
                 !isTargetAtOrigin
             ) {
@@ -213,10 +222,16 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             }
         };
 
-        map.value.on("mousedown", onUserInteractionStart);
-        map.value.on("touchstart", onUserInteractionStart);
+        // Only panning the map away stops following the truck. Zooming (pinch
+        // or wheel) just pauses following while the gesture runs, so zooming
+        // out to see more road keeps the truck in view.
         map.value.on("dragstart", onUserInteractionStart);
-        map.value.on("wheel", onUserInteractionStart);
+        map.value.on("zoomstart", (e: any) => {
+            if (e.originalEvent) isUserZooming = true;
+        });
+        map.value.on("zoomend", () => {
+            isUserZooming = false;
+        });
 
         map.value.on("mouseup", onUserInteractionEnd);
         map.value.on("touchend", onUserInteractionEnd);
