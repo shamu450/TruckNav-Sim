@@ -120,17 +120,19 @@ const {
     nextTurnDistance,
     nextTurnWorldMetres,
     followingTurnWorldMetres,
+    nextTurnMeasuredId,
 } = useRouteController(map, adjacency, nodeCoords, stopNavigationMode);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
 
 // Spoken turn-by-turn directions (browser text-to-speech)
-useVoiceGuidance({
+const { debug: voiceDebug } = useVoiceGuidance({
     directions: fullRouteDirections,
     kmToTurn: nextTurnDistance,
     metresToTurn: nextTurnWorldMetres,
     metresToFollowing: followingTurnWorldMetres,
+    measuredTurnId: nextTurnMeasuredId,
     speedKph: truckSpeed,
     isNavigating,
 });
@@ -700,6 +702,11 @@ watch(
         <div ref="mapEl" class="map-container"></div>
 
         <LoadingScreen :show="loading" :progress="progress" />
+
+        <VoiceDebug
+            v-if="settings.voiceDebug && isNavigating"
+            :debug="voiceDebug"
+        />
 
         <div class="ui-safe-container">
             <AnimTransition type="fade">

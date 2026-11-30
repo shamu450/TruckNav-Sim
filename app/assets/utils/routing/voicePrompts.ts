@@ -17,9 +17,13 @@ export const STAGE_NONE = 0;
 export const STAGE_WARN = 1;
 export const STAGE_NOW = 2;
 
-/** Real seconds before the turn for each announcement. Tune by ear. */
-export const WARN_SECONDS = 15;
-export const NOW_SECONDS = 4;
+/**
+ * Default real seconds before the turn for each announcement. Adjustable in
+ * Settings > Navigation; "now" includes the chime lead, speech start-up and
+ * Bluetooth delay, and the turn point can sit inside the junction.
+ */
+export const WARN_SECONDS = 20;
+export const NOW_SECONDS = 7;
 /**
  * Chain "then ..." when the following turn is this close (world metres).
  * Distance rather than time: the truck usually slows down between the two,
@@ -110,6 +114,9 @@ export interface VoiceInput {
     /** Highest stage already spoken for this turn. */
     spokenStage: number;
     units: UnitSystem;
+    /** Overrides for the default timings (seconds before the turn). */
+    warnSeconds?: number;
+    nowSeconds?: number;
 }
 
 export interface Announcement {
@@ -131,8 +138,10 @@ export function nextAnnouncement(input: VoiceInput): Announcement | null {
     if (!action) return null;
 
     const secs = secondsFor(input.metresToTurn, input.speedKph);
+    const nowSecs = input.nowSeconds ?? NOW_SECONDS;
+    const warnSecs = input.warnSeconds ?? WARN_SECONDS;
 
-    if (secs <= NOW_SECONDS) {
+    if (secs <= nowSecs) {
         if (spokenStage >= STAGE_NOW) return null;
         let text = nowPhrase(step);
         if (!text) return null;
@@ -141,7 +150,8 @@ export function nextAnnouncement(input: VoiceInput): Announcement | null {
         return { stage: STAGE_NOW, text, alsoCoversFollowing: !!then };
     }
 
-    if (secs <= WARN_SECONDS) {
+    // A warning only makes sense with a gap before "now".
+    if (secs <= warnSecs && warnSecs > nowSecs + 2) {
         if (spokenStage >= STAGE_WARN) return null;
         return {
             stage: STAGE_WARN,

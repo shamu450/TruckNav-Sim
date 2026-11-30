@@ -54,6 +54,12 @@ function toggleVoiceGuidance() {
     } else stopSpeaking();
 }
 
+const hasVoiceDebug = computed(() => settings.value.voiceDebug === true);
+
+function toggleVoiceDebug() {
+    updateGlobal("voiceDebug", !hasVoiceDebug.value);
+}
+
 function toggleDrawTurnNavigation() {
     updateProfile("drawTurnNavigation", !hasDrawTurnNavigation.value);
 }
@@ -143,6 +149,23 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
 
                     <div
                         class="option setting stacked"
+                        @click="toggleVoiceDebug"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:bug" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.voiceDebug") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasVoiceDebug" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
                         @click="toggleRouteTimeMode"
                     >
                         <div class="option-title">
@@ -159,6 +182,58 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
                             size="normal"
                             :active="usesGameTime"
                         />
+                    </div>
+                </div>
+            </div>
+
+            <div class="category-wrapper" v-if="hasVoiceGuidance">
+                <p class="category-title small">
+                    {{ t("settings.voiceTiming") }}
+                </p>
+
+                <div class="items-wrapper">
+                    <div class="items-wrapper-stacked">
+                        <div class="preview-increase">
+                            <IncreaseOption
+                                :option-title="t('settings.voiceWarnSeconds')"
+                                setting-name="voiceWarnSeconds"
+                                :max-value="45"
+                                :min-value="8"
+                                :amount="1"
+                                unit="s"
+                            >
+                                <template #icon>
+                                    <div class="icon-wrapper">
+                                        <Icon
+                                            name="lucide:bell-ring"
+                                            class="icon"
+                                        />
+                                    </div>
+                                </template>
+                            </IncreaseOption>
+                        </div>
+                    </div>
+
+                    <div class="items-wrapper-stacked">
+                        <div class="preview-increase">
+                            <IncreaseOption
+                                :option-title="t('settings.voiceNowSeconds')"
+                                setting-name="voiceNowSeconds"
+                                :max-value="15"
+                                :min-value="2"
+                                :amount="0.5"
+                                unit="s"
+                            >
+                                <template #icon>
+                                    <div class="icon-wrapper">
+                                        <Icon
+                                            name="lucide:corner-up-right"
+                                            class="icon"
+                                        />
+                                    </div>
+                                </template>
+                            </IncreaseOption>
+                        </div>
                     </div>
                 </div>
             </div>

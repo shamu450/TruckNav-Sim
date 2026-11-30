@@ -1,7 +1,9 @@
 import type { Ref } from "vue";
 import type { DirectionStep } from "~/assets/utils/routing/directions";
 import {
+    actionPhrase,
     nextAnnouncement,
+    secondsFor,
     STAGE_NONE,
     STAGE_WARN,
 } from "~/assets/utils/routing/voicePrompts";
@@ -62,7 +64,7 @@ function playChime() {
             osc.frequency.value = freq;
             const t0 = start + at;
             gain.gain.setValueAtTime(0, t0);
-            gain.gain.linearRampToValueAtTime(0.18, t0 + 0.02);
+            gain.gain.linearRampToValueAtTime(0.07, t0 + 0.02);
             gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
             osc.connect(gain).connect(ctx.destination);
             osc.start(t0);
@@ -85,9 +87,14 @@ function pickVoice(): SpeechSynthesisVoice | null {
     );
 }
 
-export function speak(text: string) {
+/**
+ * @param onStarted called with the milliseconds between this call and the
+ *   moment speech actually started (chime lead + timer + speech engine).
+ */
+export function speak(text: string, onStarted?: (delayMs: number) => void) {
     if (!speechAvailable()) return;
     const synth = window.speechSynthesis;
+    const calledAt = performance.now();
 
     // A newer instruction replaces an older one that hasn't finished.
     if (pendingSpeech) clearTimeout(pendingSpeech);
@@ -104,6 +111,8 @@ export function speak(text: string) {
         } else {
             utterance.lang = navigator.language || "en";
         }
+        if (onStarted)
+            utterance.onstart = () => onStarted(performance.now() - calledAt);
         synth.speak(utterance);
     }, SPEECH_LEAD_MS);
 }
@@ -121,6 +130,8 @@ export const useVoiceGuidance = (opts: {
     /** World metres to the next turn and the one after it. */
     metresToTurn: Ref<number>;
     metresToFollowing: Ref<number>;
+    /** Which turn metresToTurn was measured for (may lag a turn change). */
+    measuredTurnId: Ref<number | null>;
     speedKph: Ref<number>;
     isNavigating: Ref<boolean>;
 }) => {
@@ -132,6 +143,33 @@ export const useVoiceGuidance = (opts: {
             activeSettings.value.hasTurnNavigation === true,
     );
 
+    // Live numbers for the optional on-screen debug readout.
+    const debug = reactive({
+        next: "",
+        kmToTurn: 0,
+        metresToTurn: Infinity,
+        secsToTurn: Infinity,
+        speedKph: 0,
+        updatesPerSec: 0,
+        log: [] as {
+            time: string;
+            text: string;
+            secs: number;
+            km: number;
+            metres: number;
+            speed: number;
+            delayMs?: number;
+        }[],
+    });
+    const updateTimes: number[] = [];
+    watch(opts.metresToTurn, () => {
+        const now = Date.now();
+        updateTimes.push(now);
+        while (updateTimes.length && now - updateTimes[0]! > 5000)
+            updateTimes.shift();
+        debug.updatesPerSec = +(updateTimes.length / 5).toFixed(1);
+    });
+
     // Highest stage already spoken, per turn id. Turn ids are road node ids,
     // so they stay the same when the route is recalculated: no repeats.
     const spoken = new Map<number, number>();
@@ -140,6 +178,7 @@ export const useVoiceGuidance = (opts: {
         [
             () => opts.directions.value[1]?.id,
             opts.metresToTurn,
+            opts.measuredTurnId,
             opts.speedKph,
             opts.isNavigating,
             enabled,
@@ -155,8 +194,20 @@ export const useVoiceGuidance = (opts: {
             // Steps without a known position on the route (e.g. the final
             // destination marker) have no reliable distance; stay quiet.
             if (!step || step.cumulativeKm === undefined) return;
+            // Distances still belong to the previous turn until the next
+            // position update re-measures them; never mix the two.
+            if (opts.measuredTurnId.value !== step.id) return;
 
             const following = opts.directions.value[2];
+            debug.next = `${step.type}: ${actionPhrase(step) ?? "-"}`;
+            debug.kmToTurn = opts.kmToTurn.value;
+            debug.metresToTurn = opts.metresToTurn.value;
+            debug.speedKph = opts.speedKph.value;
+            debug.secsToTurn = secondsFor(
+                opts.metresToTurn.value,
+                opts.speedKph.value,
+            );
+
             const announcement = nextAnnouncement({
                 step,
                 following,
@@ -166,6 +217,8 @@ export const useVoiceGuidance = (opts: {
                 speedKph: opts.speedKph.value,
                 spokenStage: spoken.get(step.id) ?? STAGE_NONE,
                 units: activeSettings.value.units,
+                warnSeconds: settings.value.voiceWarnSeconds,
+                nowSeconds: settings.value.voiceNowSeconds,
             });
             if (!announcement) return;
 
@@ -177,7 +230,18 @@ export const useVoiceGuidance = (opts: {
                     Math.max(spoken.get(following.id) ?? STAGE_NONE, STAGE_WARN),
                 );
             }
-            speak(announcement.text);
+            const entry = reactive({
+                time: new Date().toLocaleTimeString(),
+                text: announcement.text,
+                secs: debug.secsToTurn,
+                km: debug.kmToTurn,
+                metres: debug.metresToTurn,
+                speed: debug.speedKph,
+                delayMs: undefined as number | undefined,
+            });
+            debug.log.unshift(entry);
+            debug.log.splice(6);
+            speak(announcement.text, (ms) => (entry.delayMs = ms));
         },
     );
 
@@ -195,5 +259,5 @@ export const useVoiceGuidance = (opts: {
         );
     }
 
-    return { enabled };
+    return { enabled, debug };
 };

@@ -82,6 +82,9 @@ export const useRouteController = (
     // speedometer speed) to the next turn and the one after it.
     const nextTurnWorldMetres = ref<number>(Infinity);
     const followingTurnWorldMetres = ref<number>(Infinity);
+    // Id of the turn the two values above were measured for. The upcoming
+    // turn can change (shift) after they were measured, in the same update.
+    const nextTurnMeasuredId = ref<number | null>(null);
 
     const waypointList = ref<[number, number][]>([]);
     const snappedWaypointNodeIds = ref<number[]>([]);
@@ -375,6 +378,7 @@ export const useRouteController = (
 
                 // Unknown until the next position update measures it.
                 nextTurnWorldMetres.value = Infinity;
+                nextTurnMeasuredId.value = null;
                 followingTurnWorldMetres.value = Infinity;
 
                 fullRouteDirections.value = generateDirectionsList(
@@ -1121,6 +1125,7 @@ export const useRouteController = (
                     targets,
                     toWorld,
                 );
+                nextTurnMeasuredId.value = upcomingTurn.id;
                 nextTurnWorldMetres.value = progress.metresTo[0] ?? Infinity;
                 followingTurnWorldMetres.value =
                     progress.metresTo[1] ?? Infinity;
@@ -1160,6 +1165,7 @@ export const useRouteController = (
         } else {
             nextTurnDistance.value = 0;
             nextTurnWorldMetres.value = Infinity;
+            nextTurnMeasuredId.value = null;
             followingTurnWorldMetres.value = Infinity;
         }
 
@@ -1218,6 +1224,7 @@ export const useRouteController = (
 
         nextTurnDistance.value = 0;
         nextTurnWorldMetres.value = Infinity;
+        nextTurnMeasuredId.value = null;
         followingTurnWorldMetres.value = Infinity;
         lastMathPos.value = null;
     }
@@ -1238,6 +1245,7 @@ export const useRouteController = (
         nextTurnDistance,
         nextTurnWorldMetres,
         followingTurnWorldMetres,
+        nextTurnMeasuredId,
         initWorkerData,
         destroyWorker,
         waypointList,
