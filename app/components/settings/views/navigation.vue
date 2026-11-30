@@ -2,6 +2,7 @@
 import { generateTruckIcon } from "~/assets/utils/map/markers";
 import { anim } from "~/assets/utils/animations/anim";
 import {
+    setKeepAwake,
     speak,
     stopSpeaking,
     unlockAudio,
@@ -49,12 +50,24 @@ function toggleVoiceGuidance() {
     updateGlobal("voiceGuidance", next);
     // This tap also unlocks speech on mobile browsers.
     if (next) {
-        unlockAudio();
+        unlockAudio(settings.value.keepHeadphonesAwake !== false);
         speak("Voice guidance on");
-    } else stopSpeaking();
+    } else {
+        stopSpeaking();
+        setKeepAwake(false);
+    }
 }
 
 const hasVoiceDebug = computed(() => settings.value.voiceDebug === true);
+const hasKeepAwake = computed(
+    () => settings.value.keepHeadphonesAwake !== false,
+);
+
+function toggleKeepAwake() {
+    const next = !hasKeepAwake.value;
+    updateGlobal("keepHeadphonesAwake", next);
+    setKeepAwake(next && hasVoiceGuidance.value);
+}
 
 function toggleVoiceDebug() {
     updateGlobal("voiceDebug", !hasVoiceDebug.value);
@@ -154,6 +167,23 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
                         </div>
 
                         <Switch :is-active="hasVoiceGuidance" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleKeepAwake"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:headphones" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.keepHeadphonesAwake") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasKeepAwake" />
                     </div>
 
                     <div class="small-separator"></div>

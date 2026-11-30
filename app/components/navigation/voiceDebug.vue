@@ -23,6 +23,8 @@ const props = defineProps<{
     };
 }>();
 
+import { audioStatus } from "~/composables/VoiceGuidance";
+
 const fmt = (n: number, digits = 1) =>
     isFinite(n) ? n.toFixed(digits) : "∞";
 </script>
@@ -40,6 +42,10 @@ const fmt = (n: number, digits = 1) =>
         <div>
             {{ props.debug.speedKph }} km/h ·
             {{ props.debug.updatesPerSec }} updates/s
+        </div>
+        <div>
+            chime: {{ audioStatus.chime }} · keep-awake:
+            {{ audioStatus.keepAwake }}
         </div>
         <div v-for="(entry, i) in props.debug.log" :key="i" class="log">
             {{ entry.time }} @ {{ fmt(entry.secs) }} s,

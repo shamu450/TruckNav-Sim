@@ -15,13 +15,25 @@ import {
 
 /**
  * Bluetooth headphones put the audio link to sleep between sounds and lose
- * the first syllable while it wakes up. A short chime goes first, and the
- * speech starts this long after it, so the chime takes the hit instead.
+ * the first syllable while it wakes up. Two defences:
+ *  - a short chime goes first and speech starts SPEECH_LEAD_MS later, so the
+ *    chime takes the hit instead of the first word;
+ *  - optional "keep headphones awake": a looping, practically inaudible
+ *    sound so the link never sleeps at all.
+ * Both use plain <audio> elements (like a music player) rather than Web
+ * Audio, which Firefox can leave suspended (silently skipping the chime).
  */
 const SPEECH_LEAD_MS = 500;
 
-let audioCtx: AudioContext | null = null;
+let chimeEl: HTMLAudioElement | null = null;
+let keepAwakeEl: HTMLAudioElement | null = null;
 let pendingSpeech: ReturnType<typeof setTimeout> | null = null;
+
+/** Last known audio state, shown in the voice debug readout. */
+export const audioStatus = reactive({
+    chime: "not played yet",
+    keepAwake: "off",
+});
 
 function speechAvailable(): boolean {
     return (
@@ -31,48 +43,119 @@ function speechAvailable(): boolean {
     );
 }
 
-/** Must be called from a user gesture (tap) so the browser allows audio. */
-export function unlockAudio() {
-    if (typeof window === "undefined") return;
-    try {
-        const Ctx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext?: typeof AudioContext })
-                .webkitAudioContext;
-        if (!Ctx) return;
-        if (!audioCtx) audioCtx = new Ctx();
-        if (audioCtx.state === "suspended") void audioCtx.resume();
-    } catch {
-        audioCtx = null;
+/** 16-bit mono WAV as an object URL. */
+function wavUrl(samples: Float32Array, rate: number): string {
+    const buf = new ArrayBuffer(44 + samples.length * 2);
+    const v = new DataView(buf);
+    const str = (o: number, t: string) =>
+        [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, "RIFF");
+    v.setUint32(4, 36 + samples.length * 2, true);
+    str(8, "WAVE");
+    str(12, "fmt ");
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true);
+    v.setUint32(28, rate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    str(36, "data");
+    v.setUint32(40, samples.length * 2, true);
+    samples.forEach((x, i) =>
+        v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 0x7fff, true),
+    );
+    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
+function chimeSamples(rate: number): Float32Array {
+    const out = new Float32Array(Math.round(rate * 0.32));
+    [
+        { freq: 660, at: 0 },
+        { freq: 880, at: 0.14 },
+    ].forEach(({ freq, at }) => {
+        const start = Math.round(at * rate);
+        const len = Math.round(0.16 * rate);
+        for (let i = 0; i < len && start + i < out.length; i++) {
+            const t = i / rate;
+            const env = Math.min(1, t / 0.02) * Math.exp(-t * 25);
+            out[start + i]! += 0.35 * env * Math.sin(2 * Math.PI * freq * t);
+        }
+    });
+    return out;
+}
+
+/** Faint noise (~ -55 dB): keeps the Bluetooth link busy, not audible. */
+function keepAwakeSamples(rate: number): Float32Array {
+    const out = new Float32Array(rate * 2);
+    for (let i = 0; i < out.length; i++) out[i] = (Math.random() * 2 - 1) * 0.0018;
+    return out;
+}
+
+function ensureElements() {
+    if (typeof window === "undefined" || typeof Audio === "undefined") return;
+    const rate = 22050;
+    if (!chimeEl) {
+        chimeEl = new Audio(wavUrl(chimeSamples(rate), rate));
+        chimeEl.preload = "auto";
+        chimeEl.volume = 0.5;
+    }
+    if (!keepAwakeEl) {
+        keepAwakeEl = new Audio(wavUrl(keepAwakeSamples(rate), rate));
+        keepAwakeEl.loop = true;
     }
 }
 
-/** Two soft rising tones, ~0.3 s. Best effort: silently skipped if unavailable. */
-function playChime() {
-    const ctx = audioCtx;
-    if (!ctx) return;
-    try {
-        if (ctx.state === "suspended") void ctx.resume();
-        const start = ctx.currentTime + 0.02;
-        [
-            { freq: 660, at: 0 },
-            { freq: 880, at: 0.14 },
-        ].forEach(({ freq, at }) => {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = "sine";
-            osc.frequency.value = freq;
-            const t0 = start + at;
-            gain.gain.setValueAtTime(0, t0);
-            gain.gain.linearRampToValueAtTime(0.07, t0 + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
-            osc.connect(gain).connect(ctx.destination);
-            osc.start(t0);
-            osc.stop(t0 + 0.18);
-        });
-    } catch {
-        /* chime is optional */
+/**
+ * Must be called from a user gesture (tap) so the browser allows audio.
+ * Also starts or stops the keep-awake sound.
+ */
+export function unlockAudio(keepAwake: boolean) {
+    ensureElements();
+    if (chimeEl) {
+        // A muted play inside the tap marks the element as allowed.
+        chimeEl.muted = true;
+        chimeEl
+            .play()
+            .then(() => {
+                chimeEl!.pause();
+                chimeEl!.currentTime = 0;
+                chimeEl!.muted = false;
+            })
+            .catch((e: Error) => {
+                chimeEl!.muted = false;
+                audioStatus.chime = `blocked (${e.name})`;
+            });
     }
+    setKeepAwake(keepAwake);
+}
+
+export function setKeepAwake(on: boolean) {
+    ensureElements();
+    if (!keepAwakeEl) return;
+    if (on) {
+        keepAwakeEl
+            .play()
+            .then(() => (audioStatus.keepAwake = "playing"))
+            .catch((e: Error) => (audioStatus.keepAwake = `blocked (${e.name})`));
+    } else {
+        keepAwakeEl.pause();
+        audioStatus.keepAwake = "off";
+    }
+}
+
+/** Short two-tone chime. Best effort: speech still follows if blocked. */
+function playChime() {
+    ensureElements();
+    if (!chimeEl) return;
+    // Restart the keep-awake loop too if the browser paused it.
+    if (keepAwakeEl && audioStatus.keepAwake === "playing" && keepAwakeEl.paused)
+        void keepAwakeEl.play().catch(() => {});
+    chimeEl.currentTime = 0;
+    chimeEl
+        .play()
+        .then(() => (audioStatus.chime = `played ${new Date().toLocaleTimeString()}`))
+        .catch((e: Error) => (audioStatus.chime = `blocked (${e.name})`));
 }
 
 function pickVoice(): SpeechSynthesisVoice | null {
@@ -252,8 +335,10 @@ export const useVoiceGuidance = (opts: {
     if (typeof window !== "undefined") {
         const unlock = () => {
             window.removeEventListener("pointerdown", unlock);
-            unlockAudio();
-            if (settings.value.voiceGuidance) speak("Voice guidance ready");
+            if (settings.value.voiceGuidance) {
+                unlockAudio(settings.value.keepHeadphonesAwake !== false);
+                speak("Voice guidance ready");
+            }
         };
         window.addEventListener("pointerdown", unlock);
         onBeforeUnmount(() =>

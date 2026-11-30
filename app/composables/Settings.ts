@@ -65,6 +65,7 @@ export interface AppSettingsState {
     voiceDebug: boolean;
     voiceWarnSeconds: number;
     voiceNowSeconds: number;
+    keepHeadphonesAwake: boolean;
     autoSleepStops: boolean;
     autoFuelStops: boolean;
     sleepBufferMinutes: number;
@@ -119,6 +120,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     voiceDebug: false,
     voiceWarnSeconds: 20,
     voiceNowSeconds: 7,
+    keepHeadphonesAwake: true,
     autoSleepStops: false,
     autoFuelStops: false,
     sleepBufferMinutes: 60,
