@@ -65,6 +65,10 @@ export interface AppSettingsState {
     voiceDebug: boolean;
     voiceWarnSeconds: number;
     voiceNowSeconds: number;
+    autoSleepStops: boolean;
+    autoFuelStops: boolean;
+    sleepBufferMinutes: number;
+    fuelReservePercent: number;
 }
 
 const DEFAULT_PROFILE: GameProfile = {
@@ -115,6 +119,10 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     voiceDebug: false,
     voiceWarnSeconds: 20,
     voiceNowSeconds: 7,
+    autoSleepStops: false,
+    autoFuelStops: false,
+    sleepBufferMinutes: 60,
+    fuelReservePercent: 25,
 };
 
 const STORAGE_KEY = "truck-nav-settings";

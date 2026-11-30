@@ -60,6 +60,17 @@ function toggleVoiceDebug() {
     updateGlobal("voiceDebug", !hasVoiceDebug.value);
 }
 
+const hasAutoSleepStops = computed(() => settings.value.autoSleepStops === true);
+const hasAutoFuelStops = computed(() => settings.value.autoFuelStops === true);
+
+function toggleAutoSleepStops() {
+    updateGlobal("autoSleepStops", !hasAutoSleepStops.value);
+}
+
+function toggleAutoFuelStops() {
+    updateGlobal("autoFuelStops", !hasAutoFuelStops.value);
+}
+
 function toggleDrawTurnNavigation() {
     updateProfile("drawTurnNavigation", !hasDrawTurnNavigation.value);
 }
@@ -228,6 +239,92 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
                                     <div class="icon-wrapper">
                                         <Icon
                                             name="lucide:corner-up-right"
+                                            class="icon"
+                                        />
+                                    </div>
+                                </template>
+                            </IncreaseOption>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="category-wrapper">
+                <p class="category-title small">
+                    {{ t("settings.stops") }}
+                </p>
+
+                <div class="items-wrapper-stacked">
+                    <div
+                        class="option setting stacked"
+                        @click="toggleAutoSleepStops"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:bed" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.autoSleepStops") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasAutoSleepStops" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleAutoFuelStops"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:fuel" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.autoFuelStops") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasAutoFuelStops" />
+                    </div>
+                </div>
+
+                <div class="items-wrapper">
+                    <div class="items-wrapper-stacked">
+                        <div class="preview-increase">
+                            <IncreaseOption
+                                :option-title="t('settings.sleepBufferMinutes')"
+                                setting-name="sleepBufferMinutes"
+                                :max-value="240"
+                                :min-value="15"
+                                :amount="15"
+                                unit="min"
+                            >
+                                <template #icon>
+                                    <div class="icon-wrapper">
+                                        <Icon
+                                            name="lucide:alarm-clock"
+                                            class="icon"
+                                        />
+                                    </div>
+                                </template>
+                            </IncreaseOption>
+                        </div>
+                    </div>
+
+                    <div class="items-wrapper-stacked">
+                        <div class="preview-increase">
+                            <IncreaseOption
+                                :option-title="t('settings.fuelReservePercent')"
+                                setting-name="fuelReservePercent"
+                                :max-value="50"
+                                :min-value="5"
+                                :amount="5"
+                                unit="%"
+                            >
+                                <template #icon>
+                                    <div class="icon-wrapper">
+                                        <Icon
+                                            name="lucide:gauge"
                                             class="icon"
                                         />
                                     </div>

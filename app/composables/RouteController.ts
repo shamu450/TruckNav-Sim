@@ -1239,6 +1239,8 @@ export const useRouteController = (
         isCalculating,
         routeFound,
         currentRoutePath,
+        routeStatsCache,
+        currentRouteIndex,
         isWorkerReady,
         isRouteActive,
         fullRouteDirections,

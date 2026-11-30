@@ -61,6 +61,7 @@ const {
     destinationCompany,
     fuel,
     fuelCapacity,
+    fuelRange,
     restStopMinutes,
     remainingTime,
 } = useEtsTelemetry();
@@ -121,12 +122,45 @@ const {
     nextTurnWorldMetres,
     followingTurnWorldMetres,
     nextTurnMeasuredId,
+    currentRoutePath,
+    routeStatsCache,
+    currentRouteIndex,
+    waypointList,
 } = useRouteController(map, adjacency, nodeCoords, stopNavigationMode);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
 
 // Spoken turn-by-turn directions (browser text-to-speech)
+// Sleep and fuel stops (button + optional automatic on new jobs)
+const {
+    addStops,
+    busy: isPlanningStops,
+    noticeText: stopNoticeText,
+    noticePing: stopNoticePing,
+} = useStopPlanner({
+    currentRoutePath,
+    routeStatsCache,
+    currentRouteIndex,
+    waypointList,
+    isRouteActive,
+    insertStop: async (coords) => {
+        if (!truckCoords.value) return;
+        await handleRouteClick(
+            coords,
+            truckCoords.value,
+            truckHeading.value,
+            scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+            averageSpeed.value,
+            true,
+        );
+    },
+    restStopMinutes,
+    fuel,
+    fuelCapacity,
+    fuelRange,
+});
+
 const { debug: voiceDebug } = useVoiceGuidance({
     directions: fullRouteDirections,
     kmToTurn: nextTurnDistance,
@@ -199,8 +233,10 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
     let targetRoute: [number, number][];
 
     const savedJob = activeSettings.value.lastJob;
-    if (savedJob?.key === jobTarget && savedJob?.lastRoute?.length) {
-        targetRoute = savedJob.lastRoute;
+    const isRestoredJob =
+        savedJob?.key === jobTarget && !!savedJob?.lastRoute?.length;
+    if (isRestoredJob) {
+        targetRoute = savedJob.lastRoute!;
     } else {
         targetRoute = destCoords ? [destCoords] : [];
     }
@@ -216,6 +252,12 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
             scale.value,
             averageSpeed.value,
         );
+
+        // A restored job already carries the stops it had.
+        if (!isRestoredJob) {
+            if (settings.value.autoSleepStops) await addStops("sleep", true);
+            if (settings.value.autoFuelStops) await addStops("fuel", true);
+        }
     }
 });
 
@@ -776,6 +818,21 @@ watch(
                         </NotificationGeneral>
 
                         <NotificationGeneral
+                            key="stops"
+                            :trigger="stopNoticePing"
+                            :text="stopNoticeText"
+                            :duration="3500"
+                        >
+                            <template #icon>
+                                <Icon
+                                    class="notif-icon"
+                                    name="lucide:map-pin-plus"
+                                    :style="{ color: '#0ea674' }"
+                                />
+                            </template>
+                        </NotificationGeneral>
+
+                        <NotificationGeneral
                             :trigger="notificationPing"
                             :text="
                                 isClickingEnabled
@@ -838,6 +895,22 @@ watch(
                                 name="lucide:pointer-off"
                                 class="icon"
                             />
+                        </HudButton>
+
+                        <HudButton
+                            v-if="isRouteActive"
+                            :class="{ 'theme-color': isPlanningStops }"
+                            :onClick="() => addStops('sleep')"
+                        >
+                            <Icon name="lucide:bed" class="icon" />
+                        </HudButton>
+
+                        <HudButton
+                            v-if="isRouteActive"
+                            :class="{ 'theme-color': isPlanningStops }"
+                            :onClick="() => addStops('fuel')"
+                        >
+                            <Icon name="lucide:fuel" class="icon" />
                         </HudButton>
 
                         <HudButton
