@@ -160,6 +160,7 @@ const {
     fuel,
     fuelCapacity,
     fuelRange,
+    isCalculating: isCalculatingRoute,
     routeTo: async (coords) => {
         if (!truckCoords.value) return;
         await handleRouteClick(

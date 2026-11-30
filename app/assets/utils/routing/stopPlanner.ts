@@ -56,19 +56,19 @@ export interface StopChoice {
 }
 
 /**
- * The facility closest to the deadline (or, with prefer "earliest", the
- * first one along the route), among those within
- * MAX_OFF_ROUTE_METRES of the route between path indexes [from, to].
+ * Facilities within MAX_OFF_ROUTE_METRES of the route between path indexes
+ * [from, to], best first: closest to the deadline ("latest"), or first
+ * along the route ("earliest").
  */
-export function chooseStop(
+export function chooseStops(
     path: readonly LngLat[],
     facilities: Facility[],
     from: number,
     to: number,
     toWorld: ToWorld,
     prefer: "latest" | "earliest" = "latest",
-): StopChoice | null {
-    if (to <= from || !facilities.length) return null;
+): StopChoice[] {
+    if (to <= from || !facilities.length) return [];
 
     // Sample the route at roughly 50 m world spacing for the proximity test.
     const routeWorld: { i: number; x: number; z: number }[] = [];
@@ -79,8 +79,8 @@ export function chooseStop(
             routeWorld.push({ i, x, z });
     }
 
-    let best: StopChoice | null = null;
     const maxSq = MAX_OFF_ROUTE_METRES * MAX_OFF_ROUTE_METRES;
+    const found: StopChoice[] = [];
     for (const f of facilities) {
         const [fx, fz] = toWorld(f.coords);
         let nearestI = -1;
@@ -93,20 +93,29 @@ export function chooseStop(
             }
         }
         if (nearestSq > maxSq) continue;
-        const better =
-            !best ||
-            (prefer === "latest"
-                ? nearestI > best.routeIndex
-                : nearestI < best.routeIndex);
-        if (better) {
-            best = {
-                coords: f.coords,
-                routeIndex: nearestI,
-                offRouteMetres: Math.sqrt(nearestSq),
-            };
-        }
+        found.push({
+            coords: f.coords,
+            routeIndex: nearestI,
+            offRouteMetres: Math.sqrt(nearestSq),
+        });
     }
-    return best;
+    return found.sort((a, b) =>
+        prefer === "latest"
+            ? b.routeIndex - a.routeIndex
+            : a.routeIndex - b.routeIndex,
+    );
+}
+
+/** The best of chooseStops, or null. */
+export function chooseStop(
+    path: readonly LngLat[],
+    facilities: Facility[],
+    from: number,
+    to: number,
+    toWorld: ToWorld,
+    prefer: "latest" | "earliest" = "latest",
+): StopChoice | null {
+    return chooseStops(path, facilities, from, to, toWorld, prefer)[0] ?? null;
 }
 
 /** Bounding box of the path between two indexes, padded by world metres. */

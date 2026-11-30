@@ -9,7 +9,7 @@ import {
     convertGeoToEts2,
 } from "~/assets/utils/map/converters";
 import {
-    chooseStop,
+    chooseStops,
     deadlineWindow,
     indexAfterHours,
     indexAfterKm,
@@ -20,7 +20,7 @@ import {
     REST_INTERVAL_HOURS,
     type StopChoice,
 } from "~/assets/utils/routing/stopPlanner";
-import { speak } from "~/composables/VoiceGuidance";
+import { speakNotice } from "~/composables/VoiceGuidance";
 
 type LngLat = [number, number];
 export type StopType = "sleep" | "fuel" | "service";
@@ -47,6 +47,8 @@ export const useStopPlanner = (opts: {
     waypointList: Ref<LngLat[]>;
     isRouteActive: Ref<boolean>;
     insertStop: (coords: LngLat) => Promise<void>;
+    /** True while TruckNav is calculating a route (it ignores new requests then). */
+    isCalculating: Ref<boolean>;
     /** Replace any route with one to these coords (free roam). */
     routeTo: (coords: LngLat) => Promise<void>;
     startNavigation: () => void;
@@ -72,7 +74,7 @@ export const useStopPlanner = (opts: {
     function notify(text: string) {
         noticeText.value = text;
         noticePing.value++;
-        if (settings.value.voiceGuidance) speak(text);
+        if (settings.value.voiceGuidance) speakNotice(text);
     }
 
     function nearestPathIndex(path: LngLat[], coords: LngLat, from: number) {
@@ -104,10 +106,53 @@ export const useStopPlanner = (opts: {
         from: number,
         to: number,
         prefer: "latest" | "earliest" = "latest",
-    ): Promise<StopChoice | null> {
+    ): Promise<StopChoice[]> {
         const [a, b, c, d] = pathBox(path, from, to, BOX_PAD_DEG, BOX_PAD_DEG);
         const facilities = await facilitiesInBox(kind, a, b, c, d);
-        return chooseStop(path, facilities, from, to, toWorld, prefer);
+        return chooseStops(path, facilities, from, to, toWorld, prefer);
+    }
+
+    const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    async function waitUntilIdle(timeoutMs = 15000) {
+        const start = Date.now();
+        while (opts.isCalculating.value && Date.now() - start < timeoutMs)
+            await sleepMs(100);
+    }
+
+    const onRoute = (coords: LngLat) =>
+        opts.waypointList.value.some(
+            (w) => w[0] === coords[0] && w[1] === coords[1],
+        );
+
+    /**
+     * Insert a stop and confirm it stuck. TruckNav ignores a route request
+     * while another calculation runs (e.g. its in-yard recalculation), and
+     * drops waypoints it cannot reach. Waits for idle, retries once if the
+     * request was ignored, and reports whether the stop is on the route.
+     */
+    async function insertConfirmed(coords: LngLat): Promise<boolean> {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await waitUntilIdle();
+            const before = opts.currentRoutePath.value;
+            await opts.insertStop(coords);
+            if (onRoute(coords)) return true;
+            // Route unchanged: the request was ignored; try again.
+            // Route recalculated without it: unreachable; give up.
+            if (opts.currentRoutePath.value !== before) return false;
+        }
+        return false;
+    }
+
+    /** Try candidates best first (up to 3); returns the one added, if any. */
+    async function insertFirstWorking(
+        candidates: StopChoice[],
+    ): Promise<StopChoice | null | "duplicate"> {
+        for (const c of candidates.slice(0, 3)) {
+            if (isDuplicate(c.coords)) return "duplicate";
+            if (await insertConfirmed(c.coords)) return c;
+        }
+        return null;
     }
 
     /** Fuel use in litres per map km, from the dashboard range estimate. */
@@ -208,11 +253,16 @@ export const useStopPlanner = (opts: {
                           )
                         : from;
 
-                let choice = await findIn(kind, path, preferredFrom, win.to);
-                if (!choice && preferredFrom > from)
-                    choice = await findIn(kind, path, from, win.to);
+                let candidates = await findIn(
+                    kind,
+                    path,
+                    preferredFrom,
+                    win.to,
+                );
+                if (!candidates.length && preferredFrom > from)
+                    candidates = await findIn(kind, path, from, win.to);
 
-                if (!choice) {
+                if (!candidates.length) {
                     notify(
                         type === "sleep"
                             ? "No parking found near the route in time"
@@ -220,12 +270,17 @@ export const useStopPlanner = (opts: {
                     );
                     break;
                 }
-                if (isDuplicate(choice.coords)) {
+
+                const result = await insertFirstWorking(candidates);
+                if (result === "duplicate") {
                     if (!auto) notify(`${label} is already on the route`);
                     break;
                 }
-
-                await opts.insertStop(choice.coords);
+                if (!result) {
+                    notify(`Couldn't add a ${label.toLowerCase()}`);
+                    break;
+                }
+                const choice = result;
                 added++;
 
                 const newPath = opts.currentRoutePath.value;
@@ -312,6 +367,7 @@ export const useStopPlanner = (opts: {
 
             let best: { coords: LngLat; metres: number } | null = null;
             for (const cand of ranked.slice(0, NEAREST_ROUTE_TRIES)) {
+                await waitUntilIdle();
                 await opts.routeTo(cand.coords);
                 if (opts.routeFound.value !== true) continue;
                 const metres = routeWorldMetres();
@@ -334,7 +390,10 @@ export const useStopPlanner = (opts: {
                 const [bx, bz] = toWorld(best.coords);
                 endsAtBest = Math.hypot(lx - bx, lz - bz) <= 300;
             }
-            if (!endsAtBest) await opts.routeTo(best.coords);
+            if (!endsAtBest) {
+                await waitUntilIdle();
+                await opts.routeTo(best.coords);
+            }
 
             opts.startNavigation();
             notify(`Route to the nearest ${what}`);
@@ -360,24 +419,22 @@ export const useStopPlanner = (opts: {
         busy.value = true;
         try {
             let from = opts.currentRouteIndex.value;
-            let choice: StopChoice | null = null;
-            while (from < path.length - 1 && !choice) {
+            let candidates: StopChoice[] = [];
+            while (from < path.length - 1 && !candidates.length) {
                 const to =
                     indexAfterKm(cache, path.length, from, SERVICE_CHUNK_KM) ??
                     path.length - 1;
-                choice = await findIn("service", path, from, to, "earliest");
+                candidates = await findIn("service", path, from, to, "earliest");
                 from = to;
             }
-            if (!choice) {
+            if (!candidates.length) {
                 notify("No service station along the route");
                 return;
             }
-            if (isDuplicate(choice.coords)) {
-                notify("Service stop is already on the route");
-                return;
-            }
-            await opts.insertStop(choice.coords);
-            notify("Service stop added");
+            const result = await insertFirstWorking(candidates);
+            if (result === "duplicate") notify("Service stop is already on the route");
+            else if (!result) notify("Couldn't add a service stop");
+            else notify("Service stop added");
         } finally {
             busy.value = false;
         }

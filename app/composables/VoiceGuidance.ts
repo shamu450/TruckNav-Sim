@@ -28,6 +28,11 @@ const SPEECH_LEAD_MS = 500;
 let chimeEl: HTMLAudioElement | null = null;
 let keepAwakeEl: HTMLAudioElement | null = null;
 let pendingSpeech: ReturnType<typeof setTimeout> | null = null;
+let currentUtterance: SpeechSynthesisUtterance | null = null;
+/** Text of the notice being spoken, so a direction cutting in can requeue it. */
+let currentNotice: string | null = null;
+/** Informational lines waiting for the voice to be free. */
+const noticeQueue: string[] = [];
 
 /** Last known audio state, shown in the voice debug readout. */
 export const audioStatus = reactive({
@@ -181,6 +186,13 @@ export function speak(text: string, onStarted?: (delayMs: number) => void) {
 
     // A newer instruction replaces an older one that hasn't finished.
     if (pendingSpeech) clearTimeout(pendingSpeech);
+    pendingSpeech = null;
+    // A notice being cut off by a direction is said again afterwards.
+    if (currentNotice && currentNotice !== text) noticeQueue.unshift(currentNotice);
+    currentNotice = null;
+    // Forget the line being cut off first, so its end event (which some
+    // browsers fire right away on cancel) doesn't start a queued notice.
+    currentUtterance = null;
     if (synth.speaking || synth.pending) synth.cancel();
 
     playChime();
@@ -196,13 +208,45 @@ export function speak(text: string, onStarted?: (delayMs: number) => void) {
         }
         if (onStarted)
             utterance.onstart = () => onStarted(performance.now() - calledAt);
+        // When this line finishes (not when it is cut off by a newer one),
+        // say the next queued notice.
+        utterance.onend = () => {
+            if (utterance !== currentUtterance || pendingSpeech) return;
+            currentUtterance = null;
+            currentNotice = null;
+            const next = noticeQueue.shift();
+            if (next) startNotice(next);
+        };
+        currentUtterance = utterance;
         synth.speak(utterance);
     }, SPEECH_LEAD_MS);
+}
+
+/**
+ * Informational lines ("Sleep stop added"): never cut off what is being
+ * said; wait in line instead. Directions still interrupt (speak()).
+ */
+export function speakNotice(text: string) {
+    if (!speechAvailable()) return;
+    const synth = window.speechSynthesis;
+    if (pendingSpeech || currentUtterance || synth.speaking || synth.pending) {
+        noticeQueue.push(text);
+        return;
+    }
+    startNotice(text);
+}
+
+function startNotice(text: string) {
+    speak(text);
+    currentNotice = text;
 }
 
 export function stopSpeaking() {
     if (pendingSpeech) clearTimeout(pendingSpeech);
     pendingSpeech = null;
+    noticeQueue.length = 0;
+    currentUtterance = null;
+    currentNotice = null;
     if (speechAvailable()) window.speechSynthesis.cancel();
 }
 
