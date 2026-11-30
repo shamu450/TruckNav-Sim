@@ -30,6 +30,8 @@ export const NOW_SECONDS = 7;
  * so the current speed overstates how soon the second turn arrives.
  */
 export const THEN_METRES = 60;
+/** Destination: say the arrival line at this distance even when slow. */
+export const ARRIVAL_METRES = 80;
 /** Skip the warning if "now" would follow within this many seconds. */
 export const MIN_WARN_GAP_SECONDS = 4;
 /** Below this speed (km/h) seconds-to-turn is meaningless; stay quiet. */
@@ -101,7 +103,7 @@ export function distancePhrase(metres: number, units: UnitSystem): string {
 
 /** Text spoken when the turn is right ahead. */
 export function nowPhrase(step: DirectionStep): string | null {
-    if (step.type === "destination") return "You have reached your destination";
+    if (step.type === "destination") return "Your destination is just ahead";
     const action = actionPhrase(step);
     if (!action) return null;
     return capitalise(action) + (step.type === "roundabout" ? "" : " now");
@@ -146,8 +148,12 @@ export function nextAnnouncement(input: VoiceInput): Announcement | null {
     const secs = secondsFor(input.metresToTurn, input.speedKph);
     const nowSecs = input.nowSeconds ?? NOW_SECONDS;
     const warnSecs = input.warnSeconds ?? WARN_SECONDS;
+    // TruckNav ends the route ~37 m from the destination; when arriving
+    // slowly, make sure the arrival line comes before that.
+    const arrivingSlowly =
+        step.type === "destination" && input.metresToTurn <= ARRIVAL_METRES;
 
-    if (secs <= nowSecs) {
+    if (secs <= nowSecs || arrivingSlowly) {
         if (spokenStage >= STAGE_NOW) return null;
         let text = nowPhrase(step);
         if (!text) return null;

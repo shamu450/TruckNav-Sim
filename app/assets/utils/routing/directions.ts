@@ -137,6 +137,9 @@ export function generateDirectionsList(
         type: "destination",
         text: "Arrived",
         distance: 0,
+        // Position on the route, so the next-turn distance and voice
+        // guidance count down to the destination like any other step.
+        cumulativeKm: totalKm,
         coords: nodeCoords.get(nodeSequence[nodeSequence.length - 1]!) || [
             0, 0,
         ],
