@@ -118,7 +118,6 @@ const {
     routeEtaHours,
     routeEtaMinutes,
     isCalculating: isCalculatingRoute,
-    graph: { adjacency, nodeCoords, getClosestNodes },
     isWorkerReady,
     initWorkerData,
     destroyWorker,
@@ -168,6 +167,7 @@ const {
     fuelCapacity,
     fuelRange,
     isCalculating: isCalculatingRoute,
+    graph: { adjacency, nodeCoords, getClosestNodes },
     routeTo: async (coords) => {
         if (!truckCoords.value) return;
         await handleRouteClick(
