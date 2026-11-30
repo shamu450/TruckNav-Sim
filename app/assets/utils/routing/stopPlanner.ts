@@ -56,7 +56,8 @@ export interface StopChoice {
 }
 
 /**
- * The facility closest to the deadline, among those within
+ * The facility closest to the deadline (or, with prefer "earliest", the
+ * first one along the route), among those within
  * MAX_OFF_ROUTE_METRES of the route between path indexes [from, to].
  */
 export function chooseStop(
@@ -65,6 +66,7 @@ export function chooseStop(
     from: number,
     to: number,
     toWorld: ToWorld,
+    prefer: "latest" | "earliest" = "latest",
 ): StopChoice | null {
     if (to <= from || !facilities.length) return null;
 
@@ -91,7 +93,12 @@ export function chooseStop(
             }
         }
         if (nearestSq > maxSq) continue;
-        if (!best || nearestI > best.routeIndex) {
+        const better =
+            !best ||
+            (prefer === "latest"
+                ? nearestI > best.routeIndex
+                : nearestI < best.routeIndex);
+        if (better) {
             best = {
                 coords: f.coords,
                 routeIndex: nearestI,

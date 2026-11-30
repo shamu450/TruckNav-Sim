@@ -931,6 +931,14 @@ watch(
                         </HudButton>
 
                         <HudButton
+                            v-if="gameConnected"
+                            :class="{ 'theme-color': isPlanningStops }"
+                            :onClick="() => onStopButton('service')"
+                        >
+                            <Icon name="lucide:wrench" class="icon" />
+                        </HudButton>
+
+                        <HudButton
                             class="add-stop-hud-btn"
                             v-if="isAddingStopMode"
                             :onClick="toggleAddStopClicked"

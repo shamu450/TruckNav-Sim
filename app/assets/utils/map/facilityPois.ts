@@ -8,7 +8,7 @@ import Pbf from "pbf";
  * route, not only in tiles the map happens to have drawn.
  */
 
-export type FacilityKind = "parking" | "fuel";
+export type FacilityKind = "parking" | "fuel" | "service";
 
 export interface Facility {
     kind: FacilityKind;
@@ -18,6 +18,7 @@ export interface Facility {
 const SPRITE_TO_KIND: Record<string, FacilityKind> = {
     parking_ico: "parking",
     gas_ico: "fuel",
+    service_ico: "service",
 };
 
 /** Zoom 8 holds every parking/fuel point (checked against zoom 9). */

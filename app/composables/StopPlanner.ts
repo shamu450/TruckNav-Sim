@@ -23,7 +23,7 @@ import {
 import { speak } from "~/composables/VoiceGuidance";
 
 type LngLat = [number, number];
-export type StopType = "sleep" | "fuel";
+export type StopType = "sleep" | "fuel" | "service";
 
 /** World metres per degree of TruckNav's projected lng/lat (MERCATOR_R * pi/180). */
 const METRES_PER_DEGREE = (300000 * Math.PI) / 180;
@@ -31,6 +31,8 @@ const BOX_PAD_DEG = 400 / METRES_PER_DEGREE;
 /** Skip a stop if an existing stop is already this close (world metres). */
 const DUPLICATE_METRES = 500;
 const MAX_AUTO_STOPS = 6;
+/** Service search along a route: map km per chunk of route scanned. */
+const SERVICE_CHUNK_KM = 150;
 /** Free-roam "nearest" search radii, world metres, widened until found. */
 const NEAREST_RADII_METRES = [3000, 8000, 20000, 40000];
 /** Candidates to compare by actual route length. */
@@ -101,10 +103,11 @@ export const useStopPlanner = (opts: {
         path: LngLat[],
         from: number,
         to: number,
+        prefer: "latest" | "earliest" = "latest",
     ): Promise<StopChoice | null> {
         const [a, b, c, d] = pathBox(path, from, to, BOX_PAD_DEG, BOX_PAD_DEG);
         const facilities = await facilitiesInBox(kind, a, b, c, d);
-        return chooseStop(path, facilities, from, to, toWorld);
+        return chooseStop(path, facilities, from, to, toWorld, prefer);
     }
 
     /** Fuel use in litres per map km, from the dashboard range estimate. */
@@ -272,8 +275,14 @@ export const useStopPlanner = (opts: {
             return;
         }
 
-        const kind: FacilityKind = type === "sleep" ? "parking" : "fuel";
-        const what = type === "sleep" ? "parking" : "fuel station";
+        const kind: FacilityKind =
+            type === "sleep" ? "parking" : type === "fuel" ? "fuel" : "service";
+        const what =
+            type === "sleep"
+                ? "parking"
+                : type === "fuel"
+                  ? "fuel station"
+                  : "service station";
         busy.value = true;
         try {
             let ranked: NearestCandidate[] = [];
@@ -334,10 +343,51 @@ export const useStopPlanner = (opts: {
         }
     }
 
+    /**
+     * On a route: add the first service station along the road ahead
+     * (within MAX_OFF_ROUTE_METRES), scanning the route in chunks so only
+     * the map tiles that matter are read.
+     */
+    async function addServiceOnRoute() {
+        if (busy.value) return;
+        const path = opts.currentRoutePath.value;
+        const cache = opts.routeStatsCache.value;
+        if (!path || !cache) return;
+        if (!hasFacilitySource()) {
+            notify("Map data not loaded yet");
+            return;
+        }
+        busy.value = true;
+        try {
+            let from = opts.currentRouteIndex.value;
+            let choice: StopChoice | null = null;
+            while (from < path.length - 1 && !choice) {
+                const to =
+                    indexAfterKm(cache, path.length, from, SERVICE_CHUNK_KM) ??
+                    path.length - 1;
+                choice = await findIn("service", path, from, to, "earliest");
+                from = to;
+            }
+            if (!choice) {
+                notify("No service station along the route");
+                return;
+            }
+            if (isDuplicate(choice.coords)) {
+                notify("Service stop is already on the route");
+                return;
+            }
+            await opts.insertStop(choice.coords);
+            notify("Service stop added");
+        } finally {
+            busy.value = false;
+        }
+    }
+
     /** Map button: on a route, add a stop along it; otherwise go to the nearest. */
     async function onStopButton(type: StopType) {
-        if (opts.isRouteActive.value) await addStops(type);
-        else await routeToNearest(type);
+        if (!opts.isRouteActive.value) await routeToNearest(type);
+        else if (type === "service") await addServiceOnRoute();
+        else await addStops(type);
     }
 
     return {
