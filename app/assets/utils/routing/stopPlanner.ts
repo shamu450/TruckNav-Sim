@@ -1,4 +1,5 @@
 import type { Facility } from "~/assets/utils/map/facilityPois";
+import { getBearing } from "~/assets/utils/map/maths";
 
 /**
  * Picks where to put sleep and fuel stops on a route.
@@ -149,4 +150,38 @@ export function deadlineWindow(
         return { kind: "deadline", from, to: pointCount - 1 };
     }
     return { kind: "deadline", from, to };
+}
+
+export interface NearestCandidate {
+    coords: LngLat;
+    /** Straight-line world metres from the truck. */
+    straight: number;
+    /** Straight-line distance, doubled for places behind the truck. */
+    score: number;
+}
+
+/** Facilities within `radius` world metres, best first (ahead preferred). */
+export function rankNearest(
+    truck: LngLat,
+    headingDeg: number,
+    facilities: Facility[],
+    toWorld: ToWorld,
+    radius: number,
+): NearestCandidate[] {
+    const [tx, tz] = toWorld(truck);
+    return facilities
+        .map((f) => {
+            const [fx, fz] = toWorld(f.coords);
+            const straight = Math.hypot(fx - tx, fz - tz);
+            let diff = Math.abs(getBearing(truck, f.coords) - headingDeg);
+            if (diff > 180) diff = 360 - diff;
+            const behind = diff > 90 && straight > 150;
+            return {
+                coords: f.coords,
+                straight,
+                score: straight * (behind ? 2 : 1),
+            };
+        })
+        .filter((c) => c.straight <= radius)
+        .sort((a, b) => a.score - b.score);
 }

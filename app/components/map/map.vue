@@ -135,6 +135,7 @@ const { activeSettings, settings } = useSettings();
 // Sleep and fuel stops (button + optional automatic on new jobs)
 const {
     addStops,
+    onStopButton,
     busy: isPlanningStops,
     noticeText: stopNoticeText,
     noticePing: stopNoticePing,
@@ -159,6 +160,22 @@ const {
     fuel,
     fuelCapacity,
     fuelRange,
+    routeTo: async (coords) => {
+        if (!truckCoords.value) return;
+        await handleRouteClick(
+            coords,
+            truckCoords.value,
+            truckHeading.value,
+            scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+            averageSpeed.value,
+            false,
+            true,
+        );
+    },
+    startNavigation: () => onStartNavigation(),
+    truckCoords,
+    truckHeading,
+    routeFound,
 });
 
 const { debug: voiceDebug } = useVoiceGuidance({
@@ -898,17 +915,17 @@ watch(
                         </HudButton>
 
                         <HudButton
-                            v-if="isRouteActive"
+                            v-if="gameConnected"
                             :class="{ 'theme-color': isPlanningStops }"
-                            :onClick="() => addStops('sleep')"
+                            :onClick="() => onStopButton('sleep')"
                         >
                             <Icon name="lucide:bed" class="icon" />
                         </HudButton>
 
                         <HudButton
-                            v-if="isRouteActive"
+                            v-if="gameConnected"
                             :class="{ 'theme-color': isPlanningStops }"
-                            :onClick="() => addStops('fuel')"
+                            :onClick="() => onStopButton('fuel')"
                         >
                             <Icon name="lucide:fuel" class="icon" />
                         </HudButton>

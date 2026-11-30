@@ -15,6 +15,8 @@ import {
     indexAfterKm,
     pathBox,
     PREFERRED_WINDOW_HOURS,
+    rankNearest,
+    type NearestCandidate,
     REST_INTERVAL_HOURS,
     type StopChoice,
 } from "~/assets/utils/routing/stopPlanner";
@@ -29,6 +31,12 @@ const BOX_PAD_DEG = 400 / METRES_PER_DEGREE;
 /** Skip a stop if an existing stop is already this close (world metres). */
 const DUPLICATE_METRES = 500;
 const MAX_AUTO_STOPS = 6;
+/** Free-roam "nearest" search radii, world metres, widened until found. */
+const NEAREST_RADII_METRES = [3000, 8000, 20000, 40000];
+/** Candidates to compare by actual route length. */
+const NEAREST_ROUTE_TRIES = 3;
+/** Accept the first route if it is at most this x straight-line distance. */
+const DIRECT_ENOUGH = 2;
 
 export const useStopPlanner = (opts: {
     currentRoutePath: ShallowRef<LngLat[] | null>;
@@ -37,6 +45,12 @@ export const useStopPlanner = (opts: {
     waypointList: Ref<LngLat[]>;
     isRouteActive: Ref<boolean>;
     insertStop: (coords: LngLat) => Promise<void>;
+    /** Replace any route with one to these coords (free roam). */
+    routeTo: (coords: LngLat) => Promise<void>;
+    startNavigation: () => void;
+    truckCoords: Ref<LngLat | null>;
+    truckHeading: Ref<number>;
+    routeFound: Ref<boolean | null>;
     restStopMinutes: Ref<number>;
     fuel: Ref<number>;
     fuelCapacity: Ref<number>;
@@ -228,5 +242,110 @@ export const useStopPlanner = (opts: {
             notify(added === 1 ? `${label} added` : `${added} ${label.toLowerCase()}s added`);
     }
 
-    return { addStops, busy, noticeText, noticePing };
+    /** World metres along the current route. */
+    function routeWorldMetres(): number {
+        const path = opts.currentRoutePath.value;
+        if (!path) return Infinity;
+        let total = 0;
+        for (let i = 0; i < path.length - 1; i++) {
+            const [x1, z1] = toWorld(path[i]!);
+            const [x2, z2] = toWorld(path[i + 1]!);
+            total += Math.hypot(x2 - x1, z2 - z1);
+        }
+        return total;
+    }
+
+    /**
+     * Free roam: route to the nearest parking area / fuel station. Ranks by
+     * straight-line distance (places behind the truck count double), then
+     * routes to the best few and keeps the shortest by road.
+     */
+    async function routeToNearest(type: StopType) {
+        if (busy.value) return;
+        const truck = opts.truckCoords.value;
+        if (!truck) {
+            notify("Waiting for the game");
+            return;
+        }
+        if (!hasFacilitySource()) {
+            notify("Map data not loaded yet");
+            return;
+        }
+
+        const kind: FacilityKind = type === "sleep" ? "parking" : "fuel";
+        const what = type === "sleep" ? "parking" : "fuel station";
+        busy.value = true;
+        try {
+            let ranked: NearestCandidate[] = [];
+            for (const radius of NEAREST_RADII_METRES) {
+                const pad = radius / METRES_PER_DEGREE;
+                const found = await facilitiesInBox(
+                    kind,
+                    truck[0] - pad,
+                    truck[1] - pad,
+                    truck[0] + pad,
+                    truck[1] + pad,
+                );
+                ranked = rankNearest(
+                    truck,
+                    opts.truckHeading.value,
+                    found,
+                    toWorld,
+                    radius,
+                );
+                if (ranked.length) break;
+            }
+
+            if (!ranked.length) {
+                notify(`No ${what} found nearby`);
+                return;
+            }
+
+            let best: { coords: LngLat; metres: number } | null = null;
+            for (const cand of ranked.slice(0, NEAREST_ROUTE_TRIES)) {
+                await opts.routeTo(cand.coords);
+                if (opts.routeFound.value !== true) continue;
+                const metres = routeWorldMetres();
+                if (!best || metres < best.metres)
+                    best = { coords: cand.coords, metres };
+                if (metres <= Math.max(1500, cand.straight * DIRECT_ENOUGH))
+                    break;
+            }
+
+            if (!best) {
+                notify(`Couldn't find a route to a ${what}`);
+                return;
+            }
+            // The last route tried may not be the best one.
+            const current = opts.currentRoutePath.value;
+            const last = current?.[current.length - 1];
+            let endsAtBest = false;
+            if (last) {
+                const [lx, lz] = toWorld(last);
+                const [bx, bz] = toWorld(best.coords);
+                endsAtBest = Math.hypot(lx - bx, lz - bz) <= 300;
+            }
+            if (!endsAtBest) await opts.routeTo(best.coords);
+
+            opts.startNavigation();
+            notify(`Route to the nearest ${what}`);
+        } finally {
+            busy.value = false;
+        }
+    }
+
+    /** Map button: on a route, add a stop along it; otherwise go to the nearest. */
+    async function onStopButton(type: StopType) {
+        if (opts.isRouteActive.value) await addStops(type);
+        else await routeToNearest(type);
+    }
+
+    return {
+        addStops,
+        routeToNearest,
+        onStopButton,
+        busy,
+        noticeText,
+        noticePing,
+    };
 };
