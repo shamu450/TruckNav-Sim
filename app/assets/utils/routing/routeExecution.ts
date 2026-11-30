@@ -395,6 +395,37 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
         }
         return targets.size >= 2;
     };
+    // "Take the exit" where the route actually stays on the LEFT branch of a
+    // split is really "keep left" (field test: told to take the exit where
+    // keeping left was needed to carry on). At the branching node, if every
+    // other way out heads to the right of the route's way, say keep left.
+    const toCompass = (rad: number) =>
+        ((((90 - (rad * 180) / Math.PI) % 360) + 360) % 360);
+    for (let i = 0; i < nodeSequence.length - 1; i++) {
+        if (sequenceManeuvers[i] !== 5) continue;
+        for (const k of [i, i - 1, i - 2]) {
+            if (k < 0) break;
+            const node = nodeSequence[k]!;
+            const cameFrom = k > 0 ? nodeSequence[k - 1] : undefined;
+            const next = nodeSequence[k + 1];
+            const outs = (adjacency.get(node) ?? []).filter(
+                (e) => e.to !== cameFrom,
+            );
+            if (new Set(outs.map((e) => e.to)).size < 2) continue;
+            const chosen = outs.find((e) => e.to === next);
+            if (!chosen || chosen.hOut === undefined) break;
+            const others = outs.filter((e) => e.to !== next);
+            const rel = others.map((e) => {
+                let d = toCompass(e.hOut) - toCompass(chosen.hOut);
+                while (d <= -180) d += 360;
+                while (d > 180) d -= 360;
+                return d;
+            });
+            if (rel.length && rel.every((d) => d > 3)) sequenceManeuvers[i] = 6;
+            break;
+        }
+    }
+
     const sequenceHasChoice = new Uint8Array(nodeSequence.length);
     for (let i = 0; i < nodeSequence.length - 1; i++) {
         if (!sequenceManeuvers[i]) continue;
