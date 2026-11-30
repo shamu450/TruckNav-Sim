@@ -21,6 +21,10 @@ import {
     type StopChoice,
 } from "~/assets/utils/routing/stopPlanner";
 import { speakNotice } from "~/composables/VoiceGuidance";
+import {
+    mainRoadNetwork,
+    snapStopToRoad,
+} from "~/assets/utils/routing/stopSnapping";
 
 type LngLat = [number, number];
 export type StopType = "sleep" | "fuel" | "service";
@@ -49,6 +53,12 @@ export const useStopPlanner = (opts: {
     waypointList: Ref<LngLat[]>;
     isRouteActive: Ref<boolean>;
     insertStop: (coords: LngLat) => Promise<void>;
+    /** TruckNav's road graph, to move stops onto drivable road points. */
+    graph: {
+        adjacency: Map<number, { to: number }[]>;
+        nodeCoords: Map<number, LngLat>;
+        getClosestNodes: (p: LngLat, limit: number, radiusDeg: number) => number[];
+    };
     /** True while TruckNav is calculating a route (it ignores new requests then). */
     isCalculating: Ref<boolean>;
     /** Replace any route with one to these coords (free roam). */
@@ -146,13 +156,31 @@ export const useStopPlanner = (opts: {
         return false;
     }
 
+    let mainNetwork: Set<number> | null = null;
+    let mainNetworkSize = -1;
+
+    /** Stop position moved onto a road point the route can reach and leave. */
+    function toRoadPoint(coords: LngLat): LngLat | null {
+        const { adjacency, nodeCoords, getClosestNodes } = opts.graph;
+        if (!mainNetwork || mainNetworkSize !== adjacency.size) {
+            mainNetwork = mainRoadNetwork(adjacency, nodeCoords.keys());
+            mainNetworkSize = adjacency.size;
+        }
+        return snapStopToRoad(coords, getClosestNodes, nodeCoords, mainNetwork);
+    }
+
     /** Try candidates best first (up to 3); returns the one added, if any. */
     async function insertFirstWorking(
         candidates: StopChoice[],
     ): Promise<StopChoice | null | "duplicate"> {
-        for (const c of candidates.slice(0, 3)) {
-            if (isDuplicate(c.coords)) return "duplicate";
-            if (await insertConfirmed(c.coords)) return c;
+        let tried = 0;
+        for (const c of candidates) {
+            if (tried >= 3) break;
+            const road = toRoadPoint(c.coords);
+            if (!road) continue;
+            if (isDuplicate(road)) return "duplicate";
+            tried++;
+            if (await insertConfirmed(road)) return { ...c, coords: road };
         }
         return null;
     }

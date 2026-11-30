@@ -76,8 +76,14 @@ const { loadLocationData, findDestinationCoords, mapScaleConfig } =
 const { isElectron, isMobile, isWeb } = usePlatform();
 
 // Graph manipulation
-const { loading, progress, adjacency, nodeCoords, initializeGraphData } =
-    useGraphSystem();
+const {
+    loading,
+    progress,
+    adjacency,
+    nodeCoords,
+    getClosestNodes,
+    initializeGraphData,
+} = useGraphSystem();
 
 const { kmToUserUnits, distanceUnit } = useUnitConversion();
 
@@ -112,6 +118,7 @@ const {
     routeEtaHours,
     routeEtaMinutes,
     isCalculating: isCalculatingRoute,
+    graph: { adjacency, nodeCoords, getClosestNodes },
     isWorkerReady,
     initWorkerData,
     destroyWorker,
