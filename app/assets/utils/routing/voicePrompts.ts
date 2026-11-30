@@ -30,6 +30,8 @@ export const NOW_SECONDS = 7;
  * so the current speed overstates how soon the second turn arrives.
  */
 export const THEN_METRES = 60;
+/** Skip the warning if "now" would follow within this many seconds. */
+export const MIN_WARN_GAP_SECONDS = 4;
 /** Below this speed (km/h) seconds-to-turn is meaningless; stay quiet. */
 export const MIN_SPEED_KPH = 5;
 
@@ -70,12 +72,14 @@ export function ordinal(n: number): string {
 }
 
 /**
- * Spoken distance in map units, matching what TruckNav and the in-game
- * route advisor display, e.g. "300 metres", "6.5 kilometres", "a quarter mile".
+ * Spoken distance from WORLD metres, which is what the in-game GPS shows for
+ * the next maneuver (field test: game "150 m" while TruckNav's map km said
+ * 3.5 km, i.e. map km = world x19 on open roads). E.g. "150 metres",
+ * "1.5 kilometres", "a quarter mile".
  */
-export function distancePhrase(km: number, units: UnitSystem): string {
+export function distancePhrase(metres: number, units: UnitSystem): string {
     if (units === "imperial") {
-        const mi = km / KM_PER_MILE;
+        const mi = metres / 1000 / KM_PER_MILE;
         if (mi >= 0.85) {
             const rounded = Math.round(mi * 2) / 2;
             return rounded === 1 ? "1 mile" : `${rounded} miles`;
@@ -86,12 +90,13 @@ export function distancePhrase(km: number, units: UnitSystem): string {
         return `${feet} feet`;
     }
 
-    if (km >= 0.95) {
-        const rounded = Math.round(km * 2) / 2;
+    if (metres >= 950) {
+        const rounded = Math.round(metres / 500) / 2;
         return rounded === 1 ? "1 kilometre" : `${rounded} kilometres`;
     }
-    const metres = Math.max(100, Math.round((km * 1000) / 100) * 100);
-    return `${metres} metres`;
+    const step = metres < 300 ? 50 : 100;
+    const rounded = Math.max(50, Math.round(metres / step) * step);
+    return `${rounded} metres`;
 }
 
 /** Text spoken when the turn is right ahead. */
@@ -105,9 +110,9 @@ export function nowPhrase(step: DirectionStep): string | null {
 export interface VoiceInput {
     step: DirectionStep;
     following?: DirectionStep;
-    /** Map km to the turn (for the spoken distance). */
+    /** Map km to the turn (debug readout only). */
     kmToTurn: number;
-    /** World metres to the turn and to the turn after it. */
+    /** World metres to the turn (timing and spoken distance) and to the turn after it. */
     metresToTurn: number;
     metresToFollowing: number;
     speedKph: number;
@@ -150,12 +155,13 @@ export function nextAnnouncement(input: VoiceInput): Announcement | null {
         return { stage: STAGE_NOW, text, alsoCoversFollowing: !!then };
     }
 
-    // A warning only makes sense with a gap before "now".
-    if (secs <= warnSecs && warnSecs > nowSecs + 2) {
+    // A warning only makes sense with a real gap before "now"; otherwise the
+    // two lines land back to back and the warning adds nothing.
+    if (secs <= warnSecs && secs > nowSecs + MIN_WARN_GAP_SECONDS) {
         if (spokenStage >= STAGE_WARN) return null;
         return {
             stage: STAGE_WARN,
-            text: `In ${distancePhrase(input.kmToTurn, input.units)}, ${action}`,
+            text: `In ${distancePhrase(input.metresToTurn, input.units)}, ${action}`,
         };
     }
 
