@@ -195,17 +195,6 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         }
     };
 
-    const truckIsOnScreen = () => {
-        if (!map.value || !currentTruckCoords) return false;
-        const { x, y } = map.value.project(currentTruckCoords);
-        const c = map.value.getContainer();
-        const mx = c.clientWidth * 0.05;
-        const my = c.clientHeight * 0.05;
-        return (
-            x >= mx && x <= c.clientWidth - mx && y >= my && y <= c.clientHeight - my
-        );
-    };
-
     const initCameraListeners = () => {
         if (!map.value) return;
         startRenderLoop();
@@ -258,11 +247,21 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
         map.value.on("mouseup", onUserInteractionEnd);
         map.value.on("touchend", onUserInteractionEnd);
-        // A drag that leaves the truck on screen was incidental (often the
-        // tail of a pinch, when one finger lifts first): keep following. Only
-        // a drag that moves the truck off screen means "let me look around".
+        // Only an incidental drag keeps following: a tiny one, or the tail of
+        // a pinch (one finger lifts first, the rest becomes a drag). Any real
+        // drag to look around stays where the user leaves the map.
+        let dragStartCenter: { lng: number; lat: number } | null = null;
+        map.value.on("dragstart", () => {
+            dragStartCenter = map.value?.getCenter() ?? null;
+        });
         map.value.on("dragend", () => {
-            if (truckIsOnScreen()) resumeCameraLock();
+            if (!map.value || !dragStartCenter) return onUserInteractionEnd();
+            const a = map.value.project(dragStartCenter);
+            const b = map.value.project(map.value.getCenter());
+            const movedPx = Math.hypot(a.x - b.x, a.y - b.y);
+            const afterZoom = performance.now() - lastUserZoomAt < 500;
+            dragStartCenter = null;
+            if (movedPx < 30 || afterZoom) resumeCameraLock();
             else onUserInteractionEnd();
         });
     };
