@@ -27,6 +27,8 @@ export interface DirectionStep {
      * there is no real choice to make. Undefined when unknown.
      */
     hasChoice?: boolean;
+    /** For exits: which side the exit leaves on, when known. */
+    side?: "left" | "right";
 }
 
 export function generateDirectionsList(
@@ -36,6 +38,7 @@ export function generateDirectionsList(
     sequenceExits: Int8Array,
     nodeCoords: Map<number, [number, number]>,
     sequenceHasChoice?: Uint8Array,
+    sequenceExitSide?: Int8Array,
 ): DirectionStep[] {
     const steps: DirectionStep[] = [];
     if (nodeSequence.length < 2) return steps;
@@ -123,6 +126,12 @@ export function generateDirectionsList(
                     hasChoice: sequenceHasChoice
                         ? sequenceHasChoice[i] === 1
                         : undefined,
+                    side:
+                        sequenceExitSide?.[i] === 1
+                            ? "right"
+                            : sequenceExitSide?.[i] === -1
+                              ? "left"
+                              : undefined,
                 });
                 lastStepKm = nodeKms[i]!;
             }

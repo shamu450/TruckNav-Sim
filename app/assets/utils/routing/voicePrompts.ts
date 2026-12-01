@@ -53,7 +53,9 @@ export function actionPhrase(step: DirectionStep): string | null {
         case "slight-right":
             return "keep right";
         case "exit-highway":
-            return "take the exit";
+            return step.side
+                ? `take the exit on the ${step.side}`
+                : "take the exit";
         case "ferry":
             return "board the ferry";
         case "roundabout": {

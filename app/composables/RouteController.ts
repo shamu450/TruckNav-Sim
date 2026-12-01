@@ -407,6 +407,7 @@ export const useRouteController = (
                     result.sequenceExits,
                     nodeCoords,
                     result.sequenceHasChoice,
+                    result.sequenceExitSide,
                 );
 
                 if (fullRouteDirections.value.length > 1) {

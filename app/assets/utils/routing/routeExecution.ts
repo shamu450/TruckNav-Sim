@@ -400,6 +400,8 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
     // split is really "keep left" (field test: told to take the exit where
     // keeping left was needed to carry on). At the branching node, if every
     // other way out heads to the right of the route's way, say keep left.
+    // 1 = exit on the right, -1 = on the left, 0 = unknown (spoken as such).
+    const sequenceExitSide = new Int8Array(nodeSequence.length);
     for (let i = 0; i < nodeSequence.length - 1; i++) {
         if (sequenceManeuvers[i] !== 5) continue;
         for (const k of [i, i - 1, i - 2]) {
@@ -433,6 +435,8 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
                     return d;
                 });
             if (rel.length && rel.every((d) => d > 0)) sequenceManeuvers[i] = 6;
+            // Every other branch ends to the left of ours: exit on the right.
+            else if (rel.length && rel.every((d) => d < 0)) sequenceExitSide[i] = 1;
             break;
         }
     }
@@ -457,6 +461,7 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
                 sequenceManeuvers,
                 sequenceExits,
                 sequenceHasChoice,
+                sequenceExitSide,
                 snappedNodeIds: snappedNodeIds || [],
                 skippedWaypoints: skippedWaypoints || [],
                 endId: nodeSequence[nodeSequence.length - 1],
@@ -468,6 +473,7 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
             sequenceManeuvers.buffer,
             sequenceExits.buffer,
             sequenceHasChoice.buffer,
+            sequenceExitSide.buffer,
         ],
     );
 }
