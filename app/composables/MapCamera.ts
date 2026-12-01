@@ -122,6 +122,13 @@ export const useMapCamera = (map: Ref<Map | null>) => {
     /** True while the user is pinch/scroll zooming: pause following. */
     let isUserZooming = false;
     /**
+     * True while a finger / mouse button is down on the map. Following must
+     * pause then: re-centring every frame (jumpTo) cancels MapLibre's drag
+     * before it starts, so the map could not be moved at all (checked in
+     * headless Chromium: with jumpTo per frame, no dragstart and no movement).
+     */
+    let isUserTouching = false;
+    /**
      * Time of the last user zoom event. Following resumes 0.6 s after it even
      * if "zoomend" never arrives (an interrupted gesture must not leave the
      * map un-followed for good).
@@ -154,11 +161,13 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             // Keep the truck icon moving even when the map is not following
             // (it was only redrawn on map render events, which stop when the
             // camera is unlocked and idle).
-            if (!isCameraLocked.value || isUserZooming) updateMarkerTransform();
+            if (!isCameraLocked.value || isUserZooming || isUserTouching)
+                updateMarkerTransform();
 
             if (
                 isCameraLocked.value &&
                 !isUserZooming &&
+                !isUserTouching &&
                 !isCurrentlyEasing &&
                 !isTargetAtOrigin
             ) {
@@ -250,6 +259,19 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         // Only an incidental drag keeps following: a tiny one, or the tail of
         // a pinch (one finger lifts first, the rest becomes a drag). Any real
         // drag to look around stays where the user leaves the map.
+        const onPress = (e: any) => {
+            if (e.originalEvent) isUserTouching = true;
+        };
+        const onRelease = (e: any) => {
+            const touches = e.originalEvent?.touches;
+            if (!touches || touches.length === 0) isUserTouching = false;
+        };
+        map.value.on("mousedown", onPress);
+        map.value.on("touchstart", onPress);
+        map.value.on("mouseup", onRelease);
+        map.value.on("touchend", onRelease);
+        map.value.on("touchcancel", onRelease);
+
         let dragStartCenter: { lng: number; lat: number } | null = null;
         map.value.on("dragstart", () => {
             dragStartCenter = map.value?.getCenter() ?? null;
