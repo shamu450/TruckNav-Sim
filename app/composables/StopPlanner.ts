@@ -191,18 +191,30 @@ export const useStopPlanner = (opts: {
         return getBearing(a, b);
     }
 
-    /** Stop position moved onto a road point the route can reach and leave. */
-    function toRoadPoint(c: StopChoice): LngLat | null {
-        const { adjacency, nodeCoords, getClosestNodes } = opts.graph;
+    function ensureMainNetwork(): Set<number> {
+        const { adjacency, nodeCoords } = opts.graph;
         if (!mainNetwork || mainNetworkSize !== adjacency.size) {
             mainNetwork = mainRoadNetwork(adjacency, nodeCoords.keys());
             mainNetworkSize = adjacency.size;
         }
+        return mainNetwork;
+    }
+
+    /** A drivable road point near a place (free roam: no route bearing). */
+    function drivablePointNear(coords: LngLat): LngLat | null {
+        const { nodeCoords, getClosestNodes } = opts.graph;
+        return snapStopToRoad(coords, getClosestNodes, nodeCoords, ensureMainNetwork());
+    }
+
+    /** Stop position moved onto a road point the route can reach and leave. */
+    function toRoadPoint(c: StopChoice): LngLat | null {
+        const { adjacency, nodeCoords, getClosestNodes } = opts.graph;
+        const main = ensureMainNetwork();
         const bearing = routeBearingAt(c.routeIndex);
         return (
-            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, mainNetwork, bearing, adjacency) ??
+            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, main, bearing, adjacency) ??
             // No same-direction road point: fall back to any drivable one.
-            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, mainNetwork)
+            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, main)
         );
     }
 
@@ -495,7 +507,10 @@ export const useStopPlanner = (opts: {
                     toWorld,
                     radius,
                 );
-                if (ranked.length) break;
+                // Keep widening until there are a few to try: if the only
+                // one nearby has no route, the next-nearest must be tried
+                // (it used to stop at the first radius with anything in it).
+                if (ranked.length >= NEAREST_ROUTE_TRIES) break;
             }
 
             if (!ranked.length) {
@@ -505,12 +520,17 @@ export const useStopPlanner = (opts: {
 
             let best: { coords: LngLat; metres: number } | null = null;
             for (const cand of ranked.slice(0, NEAREST_ROUTE_TRIES)) {
+                // Service icons sit on the garage building, away from the
+                // road; the road points nearest to them may not be drivable
+                // (no route found). Aim at a drivable road point beside it,
+                // as stops on a route do.
+                const target = drivablePointNear(cand.coords) ?? cand.coords;
                 await waitUntilIdle();
-                await opts.routeTo(cand.coords);
+                await opts.routeTo(target);
                 if (opts.routeFound.value !== true) continue;
                 const metres = routeWorldMetres();
                 if (!best || metres < best.metres)
-                    best = { coords: cand.coords, metres };
+                    best = { coords: target, metres };
                 if (metres <= Math.max(1500, cand.straight * DIRECT_ENOUGH))
                     break;
             }

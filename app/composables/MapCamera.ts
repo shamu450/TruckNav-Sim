@@ -134,6 +134,12 @@ export const useMapCamera = (map: Ref<Map | null>) => {
      * map un-followed for good).
      */
     let lastUserZoomAt = 0;
+    /** A user zoom happened in the current gesture and is not settled yet. */
+    let userZoomPending = false;
+    /** Whether the map was following the truck when the gesture began. */
+    let gestureStartedLocked = false;
+    /** A zoom that leaves the truck this far off its spot stops following. */
+    const ZOOM_UNLOCK_DRIFT_PX = 80;
 
     const renderLoop = (timestamp: number) => {
         const now = performance.now();
@@ -225,6 +231,44 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             }
         };
 
+        /**
+         * Screen pixels between where the truck is drawn and where following
+         * would put it. A pinch zooms around the fingers, so pinching
+         * anywhere but on the truck moves it off that spot.
+         */
+        const truckDriftPx = () => {
+            if (!map.value || !currentTruckCoords) return 0;
+            const p = map.value.project(currentTruckCoords);
+            const pad = getPadding();
+            const c = map.value.getContainer();
+            const fx = (pad.left + c.clientWidth - pad.right) / 2;
+            const fy = (pad.top + c.clientHeight - pad.bottom) / 2;
+            return Math.hypot(p.x - fx, p.y - fy);
+        };
+
+        /**
+         * After a user zoom (pinch or wheel): if it moved the view away from
+         * the truck, the user is looking somewhere else, so stop following
+         * (like a drag). Zooming around the truck itself keeps following.
+         * Before this, following always resumed and the map snapped back as
+         * soon as the fingers lifted.
+         */
+        const settleAfterZoom = () => {
+            if (truckDriftPx() > ZOOM_UNLOCK_DRIFT_PX) {
+                if (isCameraLocked.value) {
+                    isCameraLocked.value = false;
+                    easingUntil = 0;
+                }
+                onUserInteractionEnd();
+            } else if (!isCameraLocked.value && gestureStartedLocked) {
+                // Following was on and only an incidental pan (pinch tail)
+                // turned it off: keep following.
+                resumeCameraLock();
+            }
+            userZoomPending = false;
+            gestureStartedLocked = false;
+        };
+
         const onUserInteractionEnd = () => {
             if (autoLockTimer) clearTimeout(autoLockTimer);
 
@@ -245,13 +289,18 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         map.value.on("dragstart", onUserInteractionStart);
         const onUserZoom = (e: any) => {
             if (!e.originalEvent) return;
+            if (!userZoomPending && !isUserTouching)
+                gestureStartedLocked = isCameraLocked.value; // wheel zoom
             isUserZooming = true;
+            userZoomPending = true;
             lastUserZoomAt = performance.now();
         };
         map.value.on("zoomstart", onUserZoom);
         map.value.on("zoom", onUserZoom);
         map.value.on("zoomend", () => {
             isUserZooming = false;
+            // Wheel zoom ends here; a pinch is settled when the fingers lift.
+            if (userZoomPending && !isUserTouching) settleAfterZoom();
         });
 
         map.value.on("mouseup", onUserInteractionEnd);
@@ -260,11 +309,16 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         // a pinch (one finger lifts first, the rest becomes a drag). Any real
         // drag to look around stays where the user leaves the map.
         const onPress = (e: any) => {
-            if (e.originalEvent) isUserTouching = true;
+            if (!e.originalEvent) return;
+            if (!isUserTouching) gestureStartedLocked = isCameraLocked.value;
+            isUserTouching = true;
         };
         const onRelease = (e: any) => {
             const touches = e.originalEvent?.touches;
-            if (!touches || touches.length === 0) isUserTouching = false;
+            if (!touches || touches.length === 0) {
+                isUserTouching = false;
+                if (userZoomPending) settleAfterZoom();
+            }
         };
         map.value.on("mousedown", onPress);
         map.value.on("touchstart", onPress);
@@ -283,7 +337,8 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             const movedPx = Math.hypot(a.x - b.x, a.y - b.y);
             const afterZoom = performance.now() - lastUserZoomAt < 500;
             dragStartCenter = null;
-            if (movedPx < 30 || afterZoom) resumeCameraLock();
+            if (afterZoom || userZoomPending) settleAfterZoom();
+            else if (movedPx < 30) resumeCameraLock();
             else onUserInteractionEnd();
         });
     };
