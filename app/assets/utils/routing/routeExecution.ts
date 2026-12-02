@@ -518,6 +518,82 @@ export function executeMultiRoute(
     };
 }
 
+/**
+ * Exit numbers for roundabouts built from road pieces.
+ *
+ * Some roundabouts in the map data are one prefab and carry the real exit
+ * number (1, 2, 3...). Others are built from several pieces, and each piece
+ * only carries a code: -3 entering the ring, -1 staying on it, -2 leaving it.
+ * Upstream turned "entering" (-3) into "1st exit", so on those roundabouts the
+ * driver was always told "first exit" (field report: told 1st, game said 3rd).
+ *
+ * Here the exit number is counted instead: one for every exit road the route
+ * drives past on the ring (a piece where a "leave" road branches off that the
+ * route does not take), plus one for the exit it takes. The number goes on the
+ * first roundabout edge, which is the one the directions list reads.
+ * Checked on the ETS2 v2 graph (roundabout near -51720, 34150).
+ */
+export function fixPieceRoundaboutExits(
+    nodeSequence: number[],
+    sequenceManeuvers: Int8Array,
+    sequenceExits: Int8Array,
+    adjacency: Map<number, RoadEdge[]>,
+) {
+    const n = nodeSequence.length - 1;
+    let i = 0;
+    while (i < n) {
+        if (sequenceManeuvers[i] !== 3) {
+            i++;
+            continue;
+        }
+        const runStart = i;
+        let runEnd = i;
+        while (runEnd + 1 < n && sequenceManeuvers[runEnd + 1] === 3) runEnd++;
+
+        const rawCode = (k: number) => {
+            const e = adjacency
+                .get(nodeSequence[k]!)
+                ?.find((r) => r.to === nodeSequence[k + 1]);
+            return e ? e.exitNumber || 0 : 0;
+        };
+
+        // Only runs built from pieces (all codes negative or zero).
+        let isPieces = false;
+        let isPrefab = false;
+        for (let k = runStart; k <= runEnd; k++) {
+            const c = rawCode(k);
+            if (c < 0) isPieces = true;
+            if (c > 0) isPrefab = true;
+        }
+
+        if (isPieces && !isPrefab) {
+            let passed = 0;
+            let exitNumber = 0;
+            for (let k = runStart; k <= runEnd; k++) {
+                const c = rawCode(k);
+                if (c === -2) {
+                    exitNumber = passed + 1;
+                    break;
+                }
+                if (c === -1) {
+                    const u = nodeSequence[k]!;
+                    const taken = nodeSequence[k + 1];
+                    const exitHere = (adjacency.get(u) ?? []).some(
+                        (r) => r.to !== taken && r.exitNumber === -2,
+                    );
+                    if (exitHere) passed++;
+                }
+            }
+            for (let k = runStart; k <= runEnd; k++) sequenceExits[k] = 0;
+            // 0 (no exit found, e.g. the route ends on the ring): the
+            // directions say "exit at the roundabout" without a number.
+            sequenceExits[runStart] = exitNumber;
+        }
+
+        i = runEnd + 1;
+    }
+}
+
 export interface FinalizeRouteParams {
     rawCoordinates: [number, number][];
     nodeSequence: number[];
@@ -622,6 +698,8 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
         sequenceManeuvers[i] = maneuverType;
         sequenceExits[i] = exitNum;
     }
+
+    fixPieceRoundaboutExits(nodeSequence, sequenceManeuvers, sequenceExits, adjacency);
 
     // 1 where the road really branches at this node or one of the two route
     // nodes before it (ignoring the way back). Instructions without a branch
