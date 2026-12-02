@@ -211,9 +211,15 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
 - Upstream no longer drops waypoints that need a U-turn, so our "pinned stop" guard has nothing to do
   (still sent, harmless).
 - MapCamera: upstream's delta-time smoothing render loop, with our gesture pause + zoom-settle handlers kept.
-- Upstream's recorded-clip voice (`VoiceNavigation.ts`, setting `hasVoiceNavigation`) stays off and has no
-  toggle: ours (`VoiceGuidance.ts`) does far more. Revisit if upstream's catches up.
+- Upstream's recorded-clip voice (`VoiceNavigation.ts`, Settings > Navigation > Voice Navigation) is kept
+  as upstream has it (user: don't remove upstream features). Default off. Ours is Voice & Stops > Voice Guidance;
+  both on = both speak.
 - `getBusJobState` tolerates telemetry without bus data (older scs-telemetry.dll); it threw on every update.
 - Tested live with ETS2 (free roam near Lacq): tap route (Best/Shortest/Scenic shown), service "nearest"
   route (109 km, failed before), tap-to-add during navigation, wheel + pinch zoom on/away from the truck.
 - Pre-existing: `nuxi typecheck` reports other locales lacking our English-only settings keys (falls back to English).
+
+## Settings split (2026-12-02)
+- All options this fork added live on their own screen, Settings > "Added in this version" > Voice & Stops
+  (`app/components/settings/views/extras.vue`). Upstream's screens are left exactly as upstream has them.
+- Rule from the user: don't remove or hide upstream features; add ours beside them.

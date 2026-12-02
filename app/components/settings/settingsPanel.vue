@@ -20,6 +20,7 @@ const settingsTitle = computed(() => {
     else if (currentView.value === "appearance")
         return t("settings.appearance");
     else if (currentView.value === "general") return t("settings.general");
+    else if (currentView.value === "extras") return t("settings.extras");
 });
 
 const settingsDescription = computed(() => {
@@ -29,6 +30,8 @@ const settingsDescription = computed(() => {
         return t("settings.themesMapStyling");
     else if (currentView.value === "general")
         return t("settings.preferencesSystem");
+    else if (currentView.value === "extras")
+        return t("settings.extrasDescription");
 });
 
 function handleBack() {
@@ -197,6 +200,49 @@ onMounted(async () => {
                             </div>
                         </div>
 
+                        <!-- Options added in this fork, apart from the
+                             original TruckNav ones above. -->
+                        <div class="category-wrapper">
+                            <p class="category-title small">
+                                {{ t("settings.addedFeatures") }}
+                            </p>
+
+                            <div class="items-wrapper-stacked">
+                                <div
+                                    v-press
+                                    class="option stacked main-setting"
+                                    @click="setView('extras')"
+                                >
+                                    <div class="option-text">
+                                        <div class="icon-wrapper">
+                                            <Icon
+                                                name="lucide:volume-2"
+                                                class="icon"
+                                            />
+                                        </div>
+
+                                        <div class="option-text-wrapper">
+                                            <span>{{
+                                                t("settings.extras")
+                                            }}</span>
+                                            <p class="option-description">
+                                                {{
+                                                    t(
+                                                        "settings.extrasDescription",
+                                                    )
+                                                }}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <Icon
+                                        name="lucide:chevron-right"
+                                        class="icon chevron"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="category-wrapper">
                             <p class="category-title small">
                                 {{ t("session") }}
@@ -251,6 +297,12 @@ onMounted(async () => {
                     v-else-if="currentView === 'navigation'"
                     class="menu-list"
                     key="navigation"
+                />
+
+                <Extras
+                    v-else-if="currentView === 'extras'"
+                    class="menu-list"
+                    key="extras"
                 />
             </AnimTransition>
         </div>
