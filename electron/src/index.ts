@@ -40,6 +40,12 @@ import {
 } from "./discordRpc";
 import axios from "axios";
 import extract from "extract-zip";
+import {
+    findRestAnywherePlugins,
+    getSteamLibraries,
+    readRestAnywhere,
+    type GelexGame,
+} from "./gelexMods";
 
 const appSettings = getSettings();
 
@@ -468,6 +474,19 @@ async function startWebServer() {
         res.json({ success });
     });
 
+    // Optional Gelex mod data (Rest Anywhere). Read-only; null when absent.
+    server.get("/api/mods", async (req, res) => {
+        const game: GelexGame = req.query.game === "ats" ? "ats" : "ets2";
+        try {
+            const pluginsDir = await getRestAnywherePluginsDir(game);
+            res.json({
+                restAnywhere: pluginsDir ? readRestAnywhere(pluginsDir) : null,
+            });
+        } catch {
+            res.json({ restAnywhere: null });
+        }
+    });
+
     currentPort.value = await getAvailablePort(8628);
     const webDir = app.isPackaged
         ? path.join(process.resourcesPath, "app.asar", "app")
@@ -484,6 +503,23 @@ async function startWebServer() {
     });
 
     server.listen(currentPort.value, "0.0.0.0");
+}
+
+/** Where Rest Anywhere is installed, per game. Re-checked at most once a minute when not found. */
+const raPluginsCache: Record<GelexGame, { dir: string | null; checkedAt: number }> = {
+    ets2: { dir: null, checkedAt: 0 },
+    ats: { dir: null, checkedAt: 0 },
+};
+
+async function getRestAnywherePluginsDir(game: GelexGame): Promise<string | null> {
+    const cached = raPluginsCache[game];
+    if (cached.dir && existsSync(path.join(cached.dir, "anywhere.dll")))
+        return cached.dir;
+    if (Date.now() - cached.checkedAt < 60_000) return null;
+    const libraries = getSteamLibraries(await getSteamPath());
+    cached.dir = findRestAnywherePlugins(libraries, game);
+    cached.checkedAt = Date.now();
+    return cached.dir;
 }
 
 async function getAvailablePort(startingPort: number): Promise<number> {

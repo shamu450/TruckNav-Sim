@@ -21,6 +21,10 @@ import {
     type StopChoice,
 } from "~/assets/utils/routing/stopPlanner";
 import { speakNotice } from "~/composables/VoiceGuidance";
+import {
+    plannedStops,
+    type DriverHours,
+} from "~/assets/utils/mods/driverHours";
 import { getBearing } from "~/assets/utils/map/maths";
 import {
     mainRoadNetwork,
@@ -80,6 +84,12 @@ export const useStopPlanner = (opts: {
     truckHeading: Ref<number>;
     routeFound: Ref<boolean | null>;
     restStopMinutes: Ref<number>;
+    /**
+     * Driving hours from Gelex's Rest Anywhere plugin, when synced. If set,
+     * "sleep" stops follow its break / daily-rest rules instead of the
+     * game's sleep timer (which the plugin overrides).
+     */
+    driverHours?: Ref<DriverHours | null>;
     fuel: Ref<number>;
     fuelCapacity: Ref<number>;
     fuelRange: Ref<number>;
@@ -255,13 +265,35 @@ export const useStopPlanner = (opts: {
         }
 
         const kind: FacilityKind = type === "sleep" ? "parking" : "fuel";
-        const label = type === "sleep" ? "Sleep stop" : "Fuel stop";
-        const bufferHours = (settings.value.sleepBufferMinutes ?? 60) / 60;
+        let label = type === "sleep" ? "Sleep stop" : "Fuel stop";
         const reserve = (settings.value.fuelReservePercent ?? 25) / 100;
+
+        // Rest Anywhere: the required breaks / daily rests, in driving hours
+        // from now. Each stop's window is the gap since the previous one.
+        const hours = type === "sleep" ? (opts.driverHours?.value ?? null) : null;
+        const raStops = hours
+            ? plannedStops(hours, auto ? MAX_AUTO_STOPS : 1)
+            : null;
+        const bufferHours =
+            (raStops
+                ? (settings.value.breakBufferMinutes ?? 15)
+                : (settings.value.sleepBufferMinutes ?? 60)) / 60;
+        const raLabel = (n: number) =>
+            raStops?.[n]?.kind === "daily" ? "Rest stop" : "Break stop";
+        const raWindow = (n: number) =>
+            raStops?.[n]
+                ? raStops[n]!.atHours -
+                  (n > 0 ? raStops[n - 1]!.atHours : 0) -
+                  bufferHours
+                : 0;
 
         let available: number;
         let fullInterval: number;
-        if (type === "sleep") {
+        if (raStops) {
+            available = raWindow(0);
+            fullInterval = available;
+            label = raLabel(0);
+        } else if (type === "sleep") {
             available = opts.restStopMinutes.value / 60 - bufferHours;
             fullInterval = REST_INTERVAL_HOURS - bufferHours;
         } else {
@@ -277,9 +309,15 @@ export const useStopPlanner = (opts: {
 
         busy.value = true;
         let added = 0;
+        const addedLabels = new Set<string>();
         try {
             let from = opts.currentRouteIndex.value;
-            for (let n = 0; n < (auto ? MAX_AUTO_STOPS : 1); n++) {
+            const maxStops = raStops ? raStops.length : auto ? MAX_AUTO_STOPS : 1;
+            for (let n = 0; n < maxStops; n++) {
+                if (raStops) {
+                    available = raWindow(n);
+                    label = raLabel(n);
+                }
                 const path = opts.currentRoutePath.value;
                 const cache = opts.routeStatsCache.value;
                 if (!path || !cache) break;
@@ -297,9 +335,11 @@ export const useStopPlanner = (opts: {
                 if (win.kind === "none-needed") {
                     if (n === 0 && !auto)
                         notify(
-                            type === "sleep"
-                                ? "No sleep stop needed before the destination"
-                                : "No fuel stop needed before the destination",
+                            raStops
+                                ? "No break needed before the destination"
+                                : type === "sleep"
+                                  ? "No sleep stop needed before the destination"
+                                  : "No fuel stop needed before the destination",
                         );
                     break;
                 }
@@ -371,6 +411,7 @@ export const useStopPlanner = (opts: {
                 }
                 const choice = result;
                 added++;
+                addedLabels.add(label);
 
                 const newPath = opts.currentRoutePath.value;
                 if (!newPath) break;
@@ -385,8 +426,16 @@ export const useStopPlanner = (opts: {
             busy.value = false;
         }
 
-        if (added > 0)
-            notify(added === 1 ? `${label} added` : `${added} ${label.toLowerCase()}s added`);
+        if (added > 0) {
+            const one = addedLabels.size === 1 ? [...addedLabels][0]! : null;
+            notify(
+                added === 1 && one
+                    ? `${one} added`
+                    : one
+                      ? `${added} ${one.toLowerCase()}s added`
+                      : `${added} break and rest stops added`,
+            );
+        }
     }
 
     /** World metres along the current route. */

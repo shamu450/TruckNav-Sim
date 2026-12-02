@@ -85,6 +85,33 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
 ### Build workflow
 - `.github/workflows/build-dev-win-android.yaml`: Android job optional (`build_android` input, default off).
 
+### Rest Anywhere sync (Gelex), added in a local session on 2026-12-01
+- Opt-in: Settings → Navigation → Sleep & Fuel Stops → "Rest Anywhere sync (Gelex)". Off by default.
+  When it is off, or the plugin is not installed, nothing changes.
+- `electron/src/gelexMods.ts`: finds `anywhere.dll` in the game's `bin/win_x64/plugins` (Steam
+  libraries) and reads, read-only, `profiles/<hex profile name>/driver.ini` (`continuous_minutes`,
+  `daily_minutes`, `break_first_part`, `cargo_securing`, `cargo_check_due`; rewritten by the plugin
+  on events) and the tail of `rest_anywhere.log` (`driver clock: … mode=EU|US us_*` and
+  `job: destination '…', … window 05:00-22:00`). Served at `GET /api/mods?game=ets2|ats` on the
+  desktop app's web server (port 8628+); returns `{ restAnywhere: null }` when absent.
+- `app/composables/GelexMods.ts`: polls that every 5 s while the setting is on, counts driving
+  minutes between plugin writes (game-clock steps ≤ 5 min while moving; bigger jumps are rests),
+  and speaks "Break due in 30 / 15 minutes", "Break due now", "Daily rest due …",
+  "Cargo securing at N percent", "Cargo check due".
+- `app/assets/utils/mods/driverHours.ts`: the plugin's rules (EU 4h30 → 45 min (split 15 + 30),
+  9 h/day → 11 h rest; US 8 h → 30 min, 11 h within 14 h → 10 h rest) and `plannedStops`.
+- With sync on and data found: the bed button / auto sleep stops place the next required **break**
+  or **daily rest** (parking area, "Driving time left at break" buffer, default 15 min) instead of
+  using the game's sleep timer; the Rest card shows time to the next break and driving today.
+- Why: the plugin requires the game's mandatory rest to be off, so the SDK sleep timer is not real.
+- Verified: parser on the owner's real files (D:\SteamLibrary, profile "Shady"), rules on test cases,
+  `tsc` (app and electron) and `nuxi generate` pass. **Not yet tested in game or on the phone.**
+- Next: Multidrop 0.6.0. Its trips are text files at
+  `Documents/Euro Truck Simulator 2/multidrop_manifests_v1/<id>.mdm` (all stops in order:
+  `"company.volatile.<company>.<city>"` per stop line, deadlines in absolute game minutes, a
+  `TIMING` block). Field meanings are inferred from one job. Check how the file changes after
+  delivering a stop before building on it.
+
 ## Facts learned (verified against data or code)
 
 - TruckNav route "km" are **map km** = world metres × 19 on open road, × 3 in cities

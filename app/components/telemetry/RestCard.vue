@@ -1,10 +1,15 @@
 <script lang="ts" setup>
 import {
+    getPercentage,
     getRestPercentage,
     getStatusLevel,
 } from "~/assets/utils/telemetry/helpers";
+import { formatHm } from "~/assets/utils/mods/driverHours";
 
 const { restStopMinutes } = useEtsTelemetry();
+// With Gelex Rest Anywhere synced, show its break / daily-rest clock instead
+// of the game's sleep timer (which the plugin overrides).
+const { driverHours } = useGelexMods();
 
 const { settings } = useSettings();
 const { t } = useTranslations();
@@ -14,6 +19,8 @@ const props = defineProps<{
 }>();
 
 const restPercentage = computed(() => {
+    const h = driverHours.value;
+    if (h) return getPercentage(Math.max(0, h.dueInMinutes), h.afterBreakMinutes);
     return getRestPercentage(
         restStopMinutes.value,
         settings.value.selectedGame,
@@ -25,6 +32,13 @@ const restStatusColor = computed(() =>
 );
 
 const restLabel = computed(() => {
+    const h = driverHours.value;
+    if (h) {
+        const what = h.kind === "daily" ? "Daily rest" : "Break";
+        return h.dueInMinutes <= 0
+            ? `${what} due now`
+            : `${what} due · ${formatHm(h.drivenTodayMinutes)} driven today`;
+    }
     return restPercentage.value <= 25 ? t("trip.needRest") : t("trip.rested");
 });
 </script>
@@ -47,7 +61,15 @@ const restLabel = computed(() => {
                     class="icon"
                 />
 
-                <div class="unit-group">
+                <div v-if="driverHours" class="unit-group">
+                    <p class="card-value-number">
+                        {{ formatHm(driverHours.dueInMinutes) }}
+                    </p>
+
+                    <p class="card-value-unit">h</p>
+                </div>
+
+                <div v-else class="unit-group">
                     <p class="card-value-number">
                         {{ restPercentage }}
                     </p>

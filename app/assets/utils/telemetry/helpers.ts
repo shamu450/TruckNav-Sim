@@ -77,11 +77,14 @@ export function getGameState(data: TelemetryPacket) {
     const { formatted, raw } = convertTelemtryTime(data.common.gameTime);
     const day = raw.toUTCString().slice(0, 3);
     const gameTime = `${day} ${formatted}`;
+    const ms = raw.getTime();
+    const gameMinutes = Number.isFinite(ms) ? Math.floor(ms / 60000) : 0;
 
     return {
         gameConnected,
         hasInGameMarker,
         gameTime,
+        gameMinutes,
         scale,
     };
 }

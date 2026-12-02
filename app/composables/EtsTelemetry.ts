@@ -42,6 +42,7 @@ const truckDamageState = reactive<TruckDamageData>({
 
 const gameState = reactive<GameState>({
     gameTime: "",
+    gameMinutes: 0,
     gameConnected: false,
     hasInGameMarker: false,
     scale: 0,
@@ -165,11 +166,12 @@ export function useEtsTelemetry() {
         data: TelemetryPacket,
         onUpdate?: (data: TelemetryUpdate) => void,
     ) {
-        const { gameConnected, hasInGameMarker, gameTime, scale } =
+        const { gameConnected, hasInGameMarker, gameTime, gameMinutes, scale } =
             getGameState(data);
 
         Object.assign(gameState, {
             gameTime: gameTime,
+            gameMinutes: gameMinutes,
             gameConnected: gameConnected,
             hasInGameMarker: hasInGameMarker,
             scale: scale,
@@ -303,6 +305,7 @@ export function useEtsTelemetry() {
             gameConnected: false,
             hasInGameMarker: false,
             gameTime: "",
+            gameMinutes: 0,
             scale: 0,
         });
 

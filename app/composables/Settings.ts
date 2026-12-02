@@ -73,6 +73,10 @@ export interface AppSettingsState {
     autoFuelStops: boolean;
     sleepBufferMinutes: number;
     fuelReservePercent: number;
+    /** Read Gelex's Rest Anywhere plugin files (via the desktop app) when present. */
+    gelexSync: boolean;
+    /** With Rest Anywhere: driving time to keep in hand when placing a break/rest stop. */
+    breakBufferMinutes: number;
 }
 
 const DEFAULT_PROFILE: GameProfile = {
@@ -129,6 +133,8 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     autoFuelStops: false,
     sleepBufferMinutes: 60,
     fuelReservePercent: 25,
+    gelexSync: false,
+    breakBufferMinutes: 15,
 };
 
 const STORAGE_KEY = "truck-nav-settings";

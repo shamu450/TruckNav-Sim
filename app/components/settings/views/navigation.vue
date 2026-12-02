@@ -84,6 +84,13 @@ function toggleAutoFuelStops() {
     updateGlobal("autoFuelStops", !hasAutoFuelStops.value);
 }
 
+const hasGelexSync = computed(() => settings.value.gelexSync === true);
+const { restAnywhere } = useGelexMods();
+
+function toggleGelexSync() {
+    updateGlobal("gelexSync", !hasGelexSync.value);
+}
+
 function toggleDrawTurnNavigation() {
     updateProfile("drawTurnNavigation", !hasDrawTurnNavigation.value);
 }
@@ -316,6 +323,33 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
 
                         <Switch :is-active="hasAutoFuelStops" />
                     </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleGelexSync"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:timer" class="icon" />
+                            </div>
+
+                            <p>
+                                {{ t("settings.gelexSync") }}
+                                <span v-if="hasGelexSync" style="opacity: 0.6">
+                                    ·
+                                    {{
+                                        restAnywhere
+                                            ? t("settings.gelexFound")
+                                            : t("settings.gelexNotFound")
+                                    }}
+                                </span>
+                            </p>
+                        </div>
+
+                        <Switch :is-active="hasGelexSync" />
+                    </div>
                 </div>
 
                 <div class="items-wrapper">
@@ -333,6 +367,31 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
                                     <div class="icon-wrapper">
                                         <Icon
                                             name="lucide:alarm-clock"
+                                            class="icon"
+                                        />
+                                    </div>
+                                </template>
+                            </IncreaseOption>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="hasGelexSync"
+                        class="items-wrapper-stacked"
+                    >
+                        <div class="preview-increase">
+                            <IncreaseOption
+                                :option-title="t('settings.breakBufferMinutes')"
+                                setting-name="breakBufferMinutes"
+                                :max-value="60"
+                                :min-value="0"
+                                :amount="5"
+                                unit="min"
+                            >
+                                <template #icon>
+                                    <div class="icon-wrapper">
+                                        <Icon
+                                            name="lucide:coffee"
                                             class="icon"
                                         />
                                     </div>

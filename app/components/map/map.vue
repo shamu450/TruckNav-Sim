@@ -139,6 +139,10 @@ const {
 // Settings Controller
 const { activeSettings, settings } = useSettings();
 
+// Optional Gelex Rest Anywhere sync (off unless enabled in settings)
+const { driverHours, start: startGelexMods } = useGelexMods();
+startGelexMods();
+
 // Spoken turn-by-turn directions (browser text-to-speech)
 // Sleep and fuel stops (button + optional automatic on new jobs)
 const {
@@ -165,6 +169,7 @@ const {
         );
     },
     restStopMinutes,
+    driverHours,
     fuel,
     fuelCapacity,
     fuelRange,
@@ -699,6 +704,9 @@ const fuelPercentage = computed(() => {
 });
 
 const restPercentage = computed(() => {
+    // With Rest Anywhere synced, the game's sleep timer is not the real one.
+    const h = driverHours.value;
+    if (h) return getPercentage(Math.max(0, h.dueInMinutes), h.afterBreakMinutes);
     return getRestPercentage(
         restStopMinutes.value,
         settings.value.selectedGame,

@@ -10,6 +10,8 @@ export interface TelemetryUpdate {
 
 export interface GameState {
     gameTime: string;
+    /** Game clock as whole minutes (only differences are meaningful). */
+    gameMinutes: number;
     gameConnected: boolean;
     hasInGameMarker: boolean;
     scale: number;
