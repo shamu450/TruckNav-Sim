@@ -1,0 +1,122 @@
+# Handoff: voice guidance, sleep/fuel/service stops, map fixes
+
+Written 2026-12-02 at the end of a cloud Claude Code session, for a new
+(local) session to continue. Read this first, then `git log 3d8f05c..HEAD`.
+
+## Where things are
+
+- Repo: `shamu450/TruckNav-Sim-w-Voice` (a fork of `Rares-Muntean/TruckNav-Sim`).
+- Branch: `claude/truck-sim-tablet-gps-a5w9bf`. Draft PR #1 into the fork's `master`.
+- Base: upstream commit `3d8f05c`. All work is in 27 commits on top.
+- Last tested build: **#15 from `c781e11`**. Reported "seems ok" in a short test.
+- Owner's setup: ETS2 on Windows, TruckNav desktop app on the PC, map opened
+  in **Firefox on an Android phone** over Wi-Fi, bone-conduction Bluetooth headphones.
+
+### Building
+
+GitHub Actions → "Build Dev (Manual - Windows & Android)" → Run workflow →
+choose the branch. Leave "Also build the Android app" unticked (it is not
+used). Download the `TruckNav-Windows-Dev` artifact, install it over the
+previous build, reload the page on the phone, toggle Voice Guidance off and
+on once (that tap unlocks audio in Firefox).
+
+Locally: `npm install`, then `npx nuxi generate` (build) and
+`npx tsc --noEmit -p .` (type check). Both pass at `c781e11`.
+
+One Windows build failed once because electron-builder could not download
+NSIS from GitHub (status 618); a re-run passed. Not a code problem.
+
+## Features added (and where)
+
+### Voice guidance (browser text-to-speech on the phone)
+- `app/composables/VoiceGuidance.ts`: chime, speech, notice queue, watcher, debug data.
+- `app/assets/utils/routing/voicePrompts.ts`: what to say and when (pure functions).
+- `app/assets/utils/routing/turnProgress.ts`: interpolated distance to the next turns.
+- `app/components/navigation/voiceDebug.vue`: on-screen debug readout.
+- Settings → Navigation: Voice Guidance, Keep Headphones Awake, Voice Debug Info,
+  Voice Timing (early warning default 20 s, "turn" line default 7 s before the turn).
+- Timing is in real seconds = world metres ÷ speed. Spoken distances are world metres.
+- Lines: "In 500 metres, take the exit on the right" then "Take the exit on the right".
+  No "now" (owner asked). Destination: "In 200 metres, you will reach your destination",
+  then "Your destination is just ahead" (or at 80 m when arriving slowly).
+- Chime (generated WAV, `<audio>`) plays 0.5 s before speech to wake Bluetooth headphones.
+  Keep Headphones Awake loops a ~-55 dB noise WAV so the link never sleeps.
+- Notices ("Fuel stop added") queue; turn instructions interrupt and the cut notice repeats after.
+
+### Route instruction fixes (in the route worker)
+- `app/assets/utils/routing/routeExecution.ts`:
+  - `sequenceHasChoice`: instruction is silent if the road does not branch at that node or
+    the two before it (map data has "exit"/"turn" labels on plain bends).
+  - "exit" where the route takes the leftmost branch → "keep left";
+    rightmost → `sequenceExitSide` = right ("take the exit on the right").
+    Uses bearings from the split to where each branch ends (node coords).
+  - `pinnedWaypoints` in the multi-route payload: stops added by the app are never dropped
+    by TruckNav's illegal-U-turn rule.
+- `app/assets/utils/routing/directions.ts`: `hasChoice`, `side`, and the destination step now
+  has `cumulativeKm` (so its distance is tracked).
+
+### Sleep / fuel / service stops
+- `app/composables/StopPlanner.ts`, `app/assets/utils/routing/stopPlanner.ts`,
+  `app/assets/utils/routing/stopSnapping.ts`, `app/assets/utils/map/facilityPois.ts`.
+- Map buttons (bed, fuel, wrench) whenever the game is connected:
+  - route active → add a stop on the route (sleep: latest parking before the sleep timer
+    minus buffer; fuel: before fuel drops to the reserve; service: first one ahead);
+  - no route (free roam) → route to the nearest one and start navigation.
+- Settings → Navigation → Sleep & Fuel Stops: auto-add on new jobs, sleep buffer (60 min),
+  fuel reserve (25 %).
+- Facilities come from the map archive's `spritelocations` layer (zoom 8):
+  `parking_ico` 9,875, `gas_ico` 5,165, `service_ico` 332 points (ETS2 map release).
+- A stop is moved onto a drivable road point (main strongly connected road network, same
+  direction as the route); candidates are tried best first; one that adds > 1.5 km of
+  driving (far side of a motorway) is removed and the next tried; fallback = smallest detour.
+- Stops are confirmed on the waypoint list after insertion (TruckNav ignores route requests
+  while it is already calculating, and drops unreachable waypoints).
+- Pinned stop keys are saved with the job (`lastJob.pinnedStops`).
+
+### Map
+- `app/composables/MapCamera.ts`:
+  - Setting "Auto-recenter after (0 = never)", default 0: the map stays where it is moved.
+  - Pressing the active follow button while moved away re-centres.
+  - Following pauses while a finger/mouse is down (per-frame `jumpTo` otherwise cancels
+    MapLibre's drag; that bug made the map impossible to drag in builds 12-14).
+  - A drag re-follows only if tiny (< 30 px) or within 0.5 s of a zoom (pinch tail).
+  - Truck marker is updated from the render loop when not following.
+
+### Build workflow
+- `.github/workflows/build-dev-win-android.yaml`: Android job optional (`build_android` input, default off).
+
+## Facts learned (verified against data or code)
+
+- TruckNav route "km" are **map km** = world metres × 19 on open road, × 3 in cities
+  (`routeStats.ts`). The in-game GPS shows the next maneuver in **world metres**.
+- Telemetry does not provide the in-game route, the destination of a free-roam route,
+  or the trailer drop-off spot. Job data is city/company names only.
+- TruckNav's `handleMultiRouteCalculation` returns immediately while `isCalculating`.
+- Fuel planning assumes the dashboard fuel range is in the same map km as the route. Unverified.
+
+## How things were tested (no game available in the cloud)
+
+- Map data: `https://github.com/Rares-Muntean/TruckNav-Maps/releases/download/map-assets/ets2.zip`
+  (roadnetwork/graph.bin: Float32 × 12 per edge `[u, v, weight, hIn, hOut, isFerry, requiredDlc,
+  vPrefabId, startIndex, pointCount, maneuverType, exitNumber]`; geometry.bin; map-data/tiles/*.mp3
+  are PMTiles).
+- Node harnesses bundled with esbuild (`--alias:~=./app`) ran TruckNav's real `executeMultiRoute`,
+  `finalizeAndSendRouteResult`, `chooseStops`, `snapStopToRoad` on random routes.
+- Map interaction was checked with MapLibre in headless Chromium (Playwright).
+- Lesson from this session: test map/touch changes in the browser **before** pushing, and batch
+  fixes into fewer builds. Several builds were wasted on regressions.
+
+## Not done / open
+
+- Not confirmed in game since build 15: exit side wording, keep-left accuracy, same-side stops,
+  dragging/zooming behaviour over a longer drive.
+- TruckNav may choose a different road than the in-game GPS; telemetry has no route, so this
+  cannot be fully matched.
+- Ideas raised, not built: colour visited cities (track entries into city areas from
+  `cities.json` and/or tick past visits in settings); zoom in on the destination yard on arrival.
+- **Rest Anywhere (2.2.6, Entilock) and Multidrop 0.6.0 (Gelex)**: owner wants optional sync with
+  TruckNav that cannot break it if the mods are removed. Not started. Their manuals are PDFs on the
+  owner's PC (in the Downloads folder) and were not read; no public documentation was found online.
+  Read both manuals first to see what each exposes (files, telemetry, config), then design as an
+  opt-in setting that does nothing when the mod is absent. Likely ideas to evaluate: with Rest
+  Anywhere, sleep stops need no parking area; with Multidrop, route through each drop.
