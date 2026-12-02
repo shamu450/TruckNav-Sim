@@ -38,6 +38,10 @@ const BOX_PAD_DEG = 400 / METRES_PER_DEGREE;
 // world already spans much of a city. 40 m means "the same facility".
 const DUPLICATE_METRES = 40;
 const MAX_AUTO_STOPS = 6;
+/** Plausible truck fuel use (litres per game km); outside it, use typical. */
+const MIN_LITRES_PER_KM = 0.15;
+const MAX_LITRES_PER_KM = 1.2;
+const TYPICAL_LITRES_PER_KM = 0.45;
 /** Service search along a route: map km per chunk of route scanned. */
 const SERVICE_CHUNK_KM = 150;
 /** Free-roam "nearest" search radii, world metres, widened until found. */
@@ -234,8 +238,15 @@ export const useStopPlanner = (opts: {
     function litresPerKm(): number | null {
         const range = opts.fuelRange.value;
         const fuel = opts.fuel.value;
-        if (!(range > 0) || !(fuel > 0)) return null;
-        return fuel / range;
+        if (!(fuel > 0)) return null;
+        const lpk = range > 0 ? fuel / range : NaN;
+        // Right after a job or multidrop leg starts the game can report a
+        // tiny range for a moment, which made a full tank look nearly empty
+        // and added a fuel stop. Outside what a truck can burn, use a
+        // typical heavy-load figure instead.
+        if (!(lpk >= MIN_LITRES_PER_KM && lpk <= MAX_LITRES_PER_KM))
+            return TYPICAL_LITRES_PER_KM;
+        return lpk;
     }
 
     /**
