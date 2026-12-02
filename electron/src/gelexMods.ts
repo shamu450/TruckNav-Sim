@@ -235,6 +235,155 @@ function latestProfile(pluginsDir: string): { code: string; ini: string; mtime: 
     return best;
 }
 
+// ---------------------------------------------------------------------------
+// Multidrop (Gelex): one load, several receivers in order.
+//
+// Each accepted trip is a text file
+//   Documents/Euro Truck Simulator 2/multidrop_manifests_v1/<id>.mdm
+// The file is the plan; it does not change as stops are delivered (checked
+// on a real 2-stop job). The current stop is the job destination the game
+// reports, so the app matches that against the stops listed here.
+// Field meanings are inferred from real files; unknown fields are ignored.
+// ---------------------------------------------------------------------------
+
+export interface MultidropStop {
+    /** Company id ("rt_log") and city id ("bern"), as the telemetry reports them. */
+    company: string;
+    city: string;
+    /** Cargo id without the "cargo." prefix ("med_equip"). */
+    cargo: string;
+    /** Driving distance (km) and time (min) from the previous stop, from the plan. */
+    legKm: number | null;
+    legMinutes: number | null;
+    /** Planned arrival and deadline, absolute game minutes. */
+    plannedArrival: number | null;
+    deadline: number | null;
+    /** The plan expects a daily rest before this stop. */
+    restBefore: boolean;
+}
+
+export interface MultidropTrip {
+    version: 1;
+    manifestId: string;
+    updatedAt: number;
+    origin: { company: string; city: string };
+    totalKm: number | null;
+    stops: MultidropStop[];
+}
+
+/** "company.volatile.rt_log.bern" -> { company: "rt_log", city: "bern" } */
+export function splitCompanyToken(token: string): { company: string; city: string } {
+    const parts = token.split(".");
+    if (parts.length >= 2)
+        return {
+            company: parts[parts.length - 2]!,
+            city: parts[parts.length - 1]!,
+        };
+    return { company: token, city: "" };
+}
+
+/** Quoted strings and bare words of one line. */
+function tokens(line: string): string[] {
+    const out: string[] = [];
+    const re = /"([^"]*)"|(\S+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(line))) out.push(m[1] !== undefined ? m[1] : m[2]!);
+    return out;
+}
+
+export function parseMultidropManifest(
+    text: string,
+    manifestId: string,
+    updatedAt: number,
+): MultidropTrip | null {
+    const lines = text.split(/\r?\n/).map((l) => l.trim());
+    const header = tokens(lines[0] || "");
+    // MDMANIFEST <version> <id> "<origin company token>" <stopCount> ...
+    if (header[0] !== "MDMANIFEST" || header.length < 5) return null;
+    const count = Number(header[4]);
+    if (!Number.isInteger(count) || count < 1 || count > 20) return null;
+
+    const stops: MultidropStop[] = [];
+    for (let i = 0; i < count; i++) {
+        const t = tokens(lines[1 + i] || "");
+        // "<company token>" "<cargo token>" ... <leg metres> <leg seconds>
+        if (t.length < 4 || !t[0]!.startsWith("company.")) return null;
+        const { company, city } = splitCompanyToken(t[0]!);
+        const legM = Number(t[t.length - 2]);
+        const legS = Number(t[t.length - 1]);
+        stops.push({
+            company,
+            city,
+            cargo: t[1]!.replace(/^cargo\./, ""),
+            legKm: Number.isFinite(legM) && legM > 0 ? legM / 1000 : null,
+            legMinutes: Number.isFinite(legS) && legS > 0 ? legS / 60 : null,
+            plannedArrival: null,
+            deadline: null,
+            restBefore: false,
+        });
+    }
+
+    let totalKm: number | null = null;
+    for (let i = 1 + count; i < lines.length; i++) {
+        const t = tokens(lines[i]!);
+        if (t[0] === "OPTIMIZED" && t.length >= 3) {
+            const m = Number(t[2]);
+            if (Number.isFinite(m) && m > 0) totalKm = m / 1000;
+        }
+        // TIMING <?> <stopCount> <start> ... then one line per stop:
+        // <drive min> <?> <rest needed 0|1> <planned arrival> <deadline>
+        if (t[0] === "TIMING") {
+            for (let s = 0; s < count; s++) {
+                const r = tokens(lines[i + 1 + s] || "").map(Number);
+                if (r.length < 5 || r.some((n) => !Number.isFinite(n))) break;
+                stops[s]!.restBefore = r[2] === 1;
+                stops[s]!.plannedArrival = r[3]!;
+                stops[s]!.deadline = r[4]!;
+            }
+        }
+    }
+
+    return {
+        version: 1,
+        manifestId,
+        updatedAt,
+        origin: splitCompanyToken(header[3]!),
+        totalKm,
+        stops,
+    };
+}
+
+const MULTIDROP_DIRS: Record<GelexGame, string> = {
+    ets2: "Euro Truck Simulator 2",
+    ats: "American Truck Simulator",
+};
+
+/** All Multidrop trips on disk (newest first); [] when there are none. */
+export function readMultidropTrips(documentsDir: string, game: GelexGame): MultidropTrip[] {
+    try {
+        const dir = path.join(documentsDir, MULTIDROP_DIRS[game], "multidrop_manifests_v1");
+        if (!existsSync(dir)) return [];
+        const trips: MultidropTrip[] = [];
+        for (const f of readdirSync(dir)) {
+            if (!f.toLowerCase().endsWith(".mdm")) continue;
+            const full = path.join(dir, f);
+            try {
+                const trip = parseMultidropManifest(
+                    readFileSync(full, "utf8"),
+                    f.slice(0, -4),
+                    statSync(full).mtimeMs,
+                );
+                if (trip) trips.push(trip);
+            } catch {
+                // Skip unreadable files.
+            }
+        }
+        return trips.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5);
+    } catch {
+        return [];
+    }
+}
+
 /** Current Rest Anywhere state, or null if the plugin or its files are absent. */
 export function readRestAnywhere(pluginsDir: string): RestAnywhereState | null {
     try {

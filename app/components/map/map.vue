@@ -1045,6 +1045,7 @@ watch(
                                 class="hud-panel-group"
                             >
                                 <DriveJobCard variant="drive-view" />
+                                <MultidropCard variant="drive-view" />
                             </div>
 
                             <div

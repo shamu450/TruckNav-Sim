@@ -97,7 +97,7 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
 - `app/composables/GelexMods.ts`: polls that every 5 s while the setting is on, counts driving
   minutes between plugin writes (game-clock steps ≤ 5 min while moving; bigger jumps are rests),
   and speaks "Break due in 30 / 15 minutes", "Break due now", "Daily rest due …",
-  "Cargo securing at N percent", "Cargo check due".
+  "Cargo securing at N percent", "Check cargo at next stop" (owner's wording).
 - `app/assets/utils/mods/driverHours.ts`: the plugin's rules (EU 4h30 → 45 min (split 15 + 30),
   9 h/day → 11 h rest; US 8 h → 30 min, 11 h within 14 h → 10 h rest) and `plannedStops`.
 - With sync on and data found: the bed button / auto sleep stops place the next required **break**
@@ -106,11 +106,29 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
 - Why: the plugin requires the game's mandatory rest to be off, so the SDK sleep timer is not real.
 - Verified: parser on the owner's real files (D:\SteamLibrary, profile "Shady"), rules on test cases,
   `tsc` (app and electron) and `nuxi generate` pass. **Not yet tested in game or on the phone.**
-- Next: Multidrop 0.6.0. Its trips are text files at
-  `Documents/Euro Truck Simulator 2/multidrop_manifests_v1/<id>.mdm` (all stops in order:
-  `"company.volatile.<company>.<city>"` per stop line, deadlines in absolute game minutes, a
-  `TIMING` block). Field meanings are inferred from one job. Check how the file changes after
-  delivering a stop before building on it.
+- Verified in game 2026-12-01 (build from `699a8f8`): "found", Rest card correct, counts down while driving.
+
+### Multidrop (Gelex 0.6.0) stop list, same setting
+- Trips are text files `Documents/<game>/multidrop_manifests_v1/<id>.mdm`. Parsed in
+  `electron/src/gelexMods.ts` (`parseMultidropManifest`, `readMultidropTrips`), served in the same
+  `/api/mods` response as `multidrop: MultidropTrip[]`.
+  - Header `MDMANIFEST <ver> <id> "<origin company.volatile.<company>.<city>>" <stopCount> …`.
+  - One line per stop in order: `"company.volatile.<company>.<city>" "cargo.<id>" … <leg metres> <leg seconds>`.
+  - `OPTIMIZED 1 <total metres> …`; `TIMING …` then per stop `<drive min> <?> <rest before 0|1> <planned arrival> <deadline>`.
+    Deadlines verified equal to Rest Anywhere's and to telemetry (now + remainingDeliveryTime).
+- **The file does not change when a stop is delivered** (checked). The game just switches the job
+  destination to the next stop, so TruckNav already routes each leg. The current stop =
+  the stop whose company/city ids equal the telemetry destination (`app/assets/utils/mods/multidrop.ts`).
+- `MultidropCard.vue` (map → destination panel, under the job card): all stops, done ones ticked,
+  deadline (`formatGameMinutes`) and time left, bed icon where the plan expects a rest before it.
+- Voice: "Stop 2 of 2: RT Log, Bern" when a leg starts (not on page reload, unless the trip was
+  accepted < 10 min ago).
+- Telemetry `gameMinutes` is now **absolute** (minutes since 0001-01-01, a Monday), the same unit as
+  job deadlines and both Gelex plugins.
+- Delivering a Multidrop stop shows **no CMR popup** by design (RA manual p.24): the receipt is
+  recorded and the PDF saved; documents open from the walking actions wheel (middle mouse) → Documents.
+- Not yet checked: whether the `.mdm` file is deleted when the trip ends (the card only shows while
+  the job destination matches a stop, so a stale file is harmless).
 
 ## Facts learned (verified against data or code)
 

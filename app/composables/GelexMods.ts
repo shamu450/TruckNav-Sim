@@ -5,15 +5,22 @@ import {
     type RestAnywhereSnapshot,
 } from "~/assets/utils/mods/driverHours";
 import { speakNotice } from "~/composables/VoiceGuidance";
+import {
+    matchMultidrop,
+    prettifyId,
+    stopAnnouncement,
+    type MultidropProgress,
+    type MultidropTrip,
+} from "~/assets/utils/mods/multidrop";
 
 /**
- * Optional sync with Gelex's Rest Anywhere plugin.
+ * Optional sync with Gelex's Rest Anywhere and Multidrop plugins.
  *
- * The desktop app reads the plugin's files and serves them at /api/mods
+ * The desktop app reads the plugins' files and serves them at /api/mods
  * (see electron/src/gelexMods.ts). This composable polls that endpoint only
  * while Settings > Navigation > "Rest Anywhere sync" is on. If the setting
- * is off, the endpoint is missing (older desktop app) or the plugin is not
- * installed, `restAnywhere` stays null and nothing else changes.
+ * is off, the endpoint is missing (older desktop app) or a plugin is not
+ * installed, its state stays null / empty and nothing else changes.
  */
 
 export interface RestAnywhereJob {
@@ -44,6 +51,10 @@ const WARN_MINUTES = [30, 15, 0];
 const CARGO_LOW_PERCENT = 80;
 
 const restAnywhere = shallowRef<RestAnywhereState | null>(null);
+const multidropTrips = shallowRef<MultidropTrip[]>([]);
+/** Only announce a trip's first stop if the trip was accepted this recently. */
+const NEW_TRIP_MS = 10 * 60 * 1000;
+let lastStopKey: string | null = null;
 /** Minutes driven since the plugin last wrote its state. */
 const extraDriven = ref(0);
 
@@ -69,7 +80,44 @@ async function baseUrl(savedIP: string | null): Promise<string> {
 
 export function useGelexMods() {
     const { settings } = useSettings();
-    const { gameMinutes, truckSpeed, gameConnected } = useEtsTelemetry();
+    const {
+        gameMinutes,
+        truckSpeed,
+        gameConnected,
+        hasActiveJob,
+        destinationCity,
+        destinationCompany,
+        destinationCityName,
+        destinationCompanyName,
+    } = useEtsTelemetry();
+    const { scsCitiesData } = useCityData();
+
+    /** The Multidrop trip being driven, matched by the game's job destination. */
+    const multidrop = computed<MultidropProgress | null>(() => {
+        if (!settings.value.gelexSync || !hasActiveJob.value) return null;
+        return matchMultidrop(
+            multidropTrips.value,
+            destinationCity.value,
+            destinationCompany.value,
+        );
+    });
+
+    function cityName(id: string) {
+        return (
+            scsCitiesData.value?.find((c) => c.token === id)?.name ?? prettifyId(id)
+        );
+    }
+
+    /** Display names for a stop; the current one uses the game's own names. */
+    function stopNames(p: MultidropProgress, i: number) {
+        const s = p.trip.stops[i]!;
+        if (i === p.currentIndex)
+            return {
+                company: destinationCompanyName.value || prettifyId(s.company),
+                city: destinationCityName.value || cityName(s.city),
+            };
+        return { company: prettifyId(s.company), city: cityName(s.city) };
+    }
 
     const isActive = computed(
         () => settings.value.gelexSync && restAnywhere.value !== null,
@@ -90,9 +138,13 @@ export function useGelexMods() {
             });
             if (!res.ok) {
                 restAnywhere.value = null;
+                multidropTrips.value = [];
                 return;
             }
             const body = await res.json();
+            const trips = Array.isArray(body?.multidrop) ? body.multidrop : [];
+            if (JSON.stringify(trips) !== JSON.stringify(multidropTrips.value))
+                multidropTrips.value = trips as MultidropTrip[];
             const next = (body?.restAnywhere ?? null) as RestAnywhereState | null;
             const prev = restAnywhere.value;
             if (!next || !prev || next.updatedAt !== prev.updatedAt)
@@ -101,6 +153,7 @@ export function useGelexMods() {
         } catch {
             // Endpoint missing or app not reachable: behave as if no mod.
             restAnywhere.value = null;
+            multidropTrips.value = [];
         }
     }
 
@@ -114,6 +167,7 @@ export function useGelexMods() {
         if (pollTimer) clearInterval(pollTimer);
         pollTimer = null;
         restAnywhere.value = null;
+        multidropTrips.value = [];
         extraDriven.value = 0;
     }
 
@@ -165,12 +219,27 @@ export function useGelexMods() {
             );
         });
 
+        // "Stop 2 of 2: RT Log, Bern" when a new Multidrop leg starts. Not on
+        // page load (only for a trip accepted in the last few minutes).
+        watch(multidrop, (p) => {
+            const key = p ? `${p.trip.manifestId}:${p.currentIndex}` : null;
+            const prev = lastStopKey;
+            lastStopKey = key;
+            if (!p || key === prev) return;
+            const sameTrip = prev?.startsWith(`${p.trip.manifestId}:`) ?? false;
+            const newTrip = Date.now() - p.trip.updatedAt < NEW_TRIP_MS;
+            if (!sameTrip && !newTrip) return;
+            const n = stopNames(p, p.currentIndex);
+            announce(stopAnnouncement(p, n.company, n.city));
+        });
+
         watch(restAnywhere, (ra) => {
             if (!ra || !settings.value.gelexSync) return;
             const low = ra.cargoSecuring !== null && ra.cargoSecuring < CARGO_LOW_PERCENT;
             if (low && !lastCargoLow)
                 announce(`Cargo securing at ${Math.round(ra.cargoSecuring!)} percent`);
-            else if (ra.cargoCheckDue && !lastCheckDue) announce("Cargo check due");
+            else if (ra.cargoCheckDue && !lastCheckDue)
+                announce("Check cargo at next stop");
             lastCargoLow = low;
             lastCheckDue = ra.cargoCheckDue;
         });
@@ -180,6 +249,8 @@ export function useGelexMods() {
         restAnywhere,
         driverHours,
         isActive,
+        multidrop,
+        stopNames,
         start,
     };
 }

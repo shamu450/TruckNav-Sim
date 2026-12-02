@@ -10,7 +10,7 @@ export interface TelemetryUpdate {
 
 export interface GameState {
     gameTime: string;
-    /** Game clock as whole minutes (only differences are meaningful). */
+    /** Game clock: absolute minutes since 0001-01-01 (same unit as job deadlines). */
     gameMinutes: number;
     gameConnected: boolean;
     hasInGameMarker: boolean;

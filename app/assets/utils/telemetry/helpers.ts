@@ -65,6 +65,18 @@ export function getTruckState(
     };
 }
 
+/** 0001-01-01T00:00:00Z. (Date.UTC maps years 0-99 to 1900+, so parse it.) */
+export const GAME_EPOCH_MS = new Date("0001-01-01T00:00:00Z").getTime();
+
+/** Absolute game minutes as e.g. "Tue 04:48". */
+export function formatGameMinutes(minutes: number): string {
+    const d = new Date(GAME_EPOCH_MS + minutes * 60000);
+    const day = d.toUTCString().slice(0, 3);
+    const hh = String(d.getUTCHours()).padStart(2, "0");
+    const mm = String(d.getUTCMinutes()).padStart(2, "0");
+    return `${day} ${hh}:${mm}`;
+}
+
 export function getGameState(data: TelemetryPacket) {
     const name = data.game.toLowerCase();
     const gameConnected = name === "ets2" || name === "ats";
@@ -78,7 +90,11 @@ export function getGameState(data: TelemetryPacket) {
     const day = raw.toUTCString().slice(0, 3);
     const gameTime = `${day} ${formatted}`;
     const ms = raw.getTime();
-    const gameMinutes = Number.isFinite(ms) ? Math.floor(ms / 60000) : 0;
+    // SDK game time = minutes since 0001-01-01 00:00 (a Monday), the same
+    // absolute minutes that job deadlines and Gelex plugins use.
+    const gameMinutes = Number.isFinite(ms)
+        ? Math.round((ms - GAME_EPOCH_MS) / 60000)
+        : 0;
 
     return {
         gameConnected,

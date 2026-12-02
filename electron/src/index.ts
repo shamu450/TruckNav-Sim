@@ -43,6 +43,7 @@ import extract from "extract-zip";
 import {
     findRestAnywherePlugins,
     getSteamLibraries,
+    readMultidropTrips,
     readRestAnywhere,
     type GelexGame,
 } from "./gelexMods";
@@ -474,17 +475,20 @@ async function startWebServer() {
         res.json({ success });
     });
 
-    // Optional Gelex mod data (Rest Anywhere). Read-only; null when absent.
+    // Optional Gelex mod data (Rest Anywhere, Multidrop). Read-only;
+    // null / [] when the mods are absent.
     server.get("/api/mods", async (req, res) => {
         const game: GelexGame = req.query.game === "ats" ? "ats" : "ets2";
+        let restAnywhere = null;
+        let multidrop: ReturnType<typeof readMultidropTrips> = [];
         try {
             const pluginsDir = await getRestAnywherePluginsDir(game);
-            res.json({
-                restAnywhere: pluginsDir ? readRestAnywhere(pluginsDir) : null,
-            });
-        } catch {
-            res.json({ restAnywhere: null });
-        }
+            restAnywhere = pluginsDir ? readRestAnywhere(pluginsDir) : null;
+        } catch {}
+        try {
+            multidrop = readMultidropTrips(app.getPath("documents"), game);
+        } catch {}
+        res.json({ restAnywhere, multidrop });
     });
 
     currentPort.value = await getAvailablePort(8628);
