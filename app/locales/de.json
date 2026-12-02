@@ -136,6 +136,8 @@
         "estimatedTime": "Geschätzte Zeit",
         "gameTime": "Spiel",
         "guidedNavigation": "Geführte Navigation",
+        "mapFontScale": "Kartenschrift-Skalierung",
+        "voiceNavigation": "Sprachnavigation",
         "realTime": "Echtzeit",
         "rimColor": "Randfarbe",
         "outerRim": "Äußerer Rand",
@@ -158,7 +160,10 @@
         "resetToDefaults": "Auf Standardwerte zurücksetzen",
         "releaseDate": "Veröffentlichungsdatum",
         "route": "Route",
+        "routeMode": "Routenführung",
+        "showDisc": "Kreis anzeigen",
         "selectComponents": "Komponenten auswählen",
+        "showBuildings": "3D-Gebäude",
         "switchGameMaps": "Spiel & Karten wechseln",
         "system": "System",
         "textTheme": "Text-Design",
@@ -170,6 +175,10 @@
         "turnArrows": "Abbiegepfeile",
         "typography": "Typografie",
         "units": "Einheiten"
+    },
+    "sheetSlide": {
+        "routes": "Routen",
+        "stops": "Stopps"
     },
     "languages": {
         "czech": "Tschechisch",

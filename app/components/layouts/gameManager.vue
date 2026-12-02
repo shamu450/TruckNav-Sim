@@ -59,6 +59,12 @@ const availableMods = computed(() => {
     > = {
         ets2: [
             {
+                id: "ets2-core-combo",
+                name: "Core Combo",
+                description: "Europe & Iceland Overhaul",
+                urls: getModUrls("ets2-core-combo.zip"),
+            },
+            {
                 id: "promods-europe",
                 name: "ProMods Europe",
                 description: "Europe & Iceland Overhaul",
@@ -88,8 +94,28 @@ const availableMods = computed(() => {
                 description: "Extra Cities & Delivery Hubs",
                 urls: getModUrls("more-european-cities.zip"),
             },
+            {
+                id: "euroadnet",
+                name: "EuRoadNet",
+                description: "EuRoadNet",
+                urls: getModUrls("euroadnet.zip"),
+            },
         ],
         ats: [
+            {
+                id: "ats-na-mega-combo",
+                name: "North America Combo",
+                description:
+                    "C2C + DNA + Western Canada + Reforma + ATS Expansion + ProMods Canada",
+                urls: getModUrls("ats-na-mega-combo.zip"),
+            },
+            {
+                id: "ats-west-combo",
+                name: "West Combo",
+                description:
+                    "Reforma + Better Arizona + ATS Expansion + ProMods Canada",
+                urls: getModUrls("ats-west-combo.zip"),
+            },
             {
                 id: "ats-expansion",
                 name: "ATS Expansion",
@@ -222,11 +248,11 @@ watch(
     [
         () => activeSettings.value?.arrowColor,
         () => activeSettings.value?.discColor,
-        () => activeSettings.value?.rimColor,
+        () => activeSettings.value?.discEnabled,
         () => activeSettings.value?.outerRimEnabled,
     ],
-    async ([arrowColor, discColor, rimColor]) => {
-        const img = await generateTruckIcon(arrowColor, discColor, rimColor);
+    async ([arrowColor, discColor, discEnabled]) => {
+        const img = await generateTruckIcon(arrowColor, discColor, discEnabled);
         truckImgSrc.value = img.src;
     },
     { immediate: true },
@@ -435,10 +461,16 @@ const isModActive = (modId: string) => {
                                         >
                                             <Icon name="lucide:map" size="22" />
                                             <div class="active-mod">
-                                                <span>
+                                                <span class="active-mod-name">
                                                     {{ activeModName }}</span
                                                 >
-                                                <span>{{ activeGame }}</span>
+                                                <span
+                                                    v-if="
+                                                        activeModName ===
+                                                        'Vanilla'
+                                                    "
+                                                    >{{ activeGame }}</span
+                                                >
                                             </div>
                                             <div></div>
                                         </button>
@@ -505,40 +537,32 @@ const isModActive = (modId: string) => {
                     </template>
 
                     <template v-else>
-                        <div class="middle-wrapper">
-                            <div class="middle-icon-wrapper">
+                        <MiddleEmptyState
+                            :title="t('documentation.baseMapRequired')"
+                            :description="t('documentation.downloadMapData')"
+                        >
+                            <template #icon>
                                 <Icon
                                     name="lucide:map-plus"
-                                    size="80"
+                                    :size="80"
                                     class="middle-icon"
                                 />
-                            </div>
+                            </template>
 
-                            <div class="bottom-text">
-                                <div class="header-wrapper">
-                                    <span class="header">{{
-                                        t("documentation.baseMapRequired")
-                                    }}</span>
-                                    <InfoBox
-                                        position="left"
-                                        type="note"
-                                        class="info-box"
-                                    >
-                                        <template #content>
-                                            <p>
-                                                {{
-                                                    t("common.companionActive")
-                                                }}.
-                                            </p>
-                                        </template>
-                                    </InfoBox>
-                                </div>
-
-                                <span class="sub-header">
-                                    {{ t("documentation.downloadMapData") }}.
-                                </span>
-                            </div>
-                        </div>
+                            <template #info-box>
+                                <InfoBox
+                                    position="left"
+                                    type="note"
+                                    class="info-box"
+                                >
+                                    <template #content>
+                                        <p>
+                                            {{ t("common.companionActive") }}.
+                                        </p>
+                                    </template>
+                                </InfoBox>
+                            </template>
+                        </MiddleEmptyState>
                     </template>
                 </div>
             </AnimTransition>

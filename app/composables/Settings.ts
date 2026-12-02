@@ -4,6 +4,7 @@ export type UnitSystem = "metric" | "imperial";
 export type TextTheme = "light" | "dark";
 export type RouteTimeMode = "game" | "real";
 export type UiComponent = "speed" | "speedLimit" | "details-cards";
+export type RouteMode = "best" | "shortest" | "scenic";
 export type ActiveComponents = UiComponent[];
 export type LocaleCode =
     | "en"
@@ -34,6 +35,7 @@ export interface GameProfile {
     roadColor: string;
     arrowColor: string;
     discColor: string;
+    discEnabled: boolean;
     rimColor: string;
     glowColor: string;
     glowEnabled: boolean;
@@ -42,9 +44,11 @@ export interface GameProfile {
     ownedDlcs: number[];
     lastJob: SavedJob;
     hasTurnNavigation: boolean;
+    hasVoiceNavigation: boolean;
     drawTurnNavigation: boolean;
     fontFamily: string;
     activeMod: string | "none";
+    routeMode: RouteMode;
 }
 
 export interface AppSettingsState {
@@ -61,7 +65,8 @@ export interface AppSettingsState {
     locale: LocaleCode;
     routeTimeMode: RouteTimeMode;
     uiScale: number;
-
+    mapElFontScale: number;
+    showBuildings: boolean;
     autoStartNav: boolean;
     voiceGuidance: boolean;
     voiceDebug: boolean;
@@ -92,6 +97,7 @@ const DEFAULT_PROFILE: GameProfile = {
     landColor: "#232323",
     arrowColor: "#0ea674",
     discColor: "#1f1f1f",
+    discEnabled: true,
     rimColor: "#ffffff",
     glowColor: "#0ea674",
     glowEnabled: false,
@@ -100,9 +106,11 @@ const DEFAULT_PROFILE: GameProfile = {
     ownedDlcs: Array.from({ length: 11 }, (_, i) => i + 1),
     lastJob: { initialMinutes: 0, key: "", lastRoute: [] },
     hasTurnNavigation: true,
+    hasVoiceNavigation: false,
     drawTurnNavigation: false,
     fontFamily: "Jakarta",
     activeMod: "none",
+    routeMode: "best",
 };
 
 const DEFAULT_SETTINGS: AppSettingsState = {
@@ -141,6 +149,8 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     fuelReservePercent: 25,
     gelexSync: false,
     breakBufferMinutes: 15,
+    mapElFontScale: 0,
+    showBuildings: true,
 };
 
 const STORAGE_KEY = "truck-nav-settings";
@@ -216,6 +226,13 @@ export const useSettings = () => {
         document.documentElement.style.setProperty(
             "--marker-glow-opacity",
             activeSettings.value.glowEnabled ? "15px" : "0",
+        );
+
+        document.documentElement.style.setProperty(
+            "--marker-disc-shadow",
+            activeSettings.value.discEnabled
+                ? "0px 1px 8px rgba(0, 0, 0, 0.15)"
+                : "0 0 transparent",
         );
     };
 
@@ -304,6 +321,8 @@ export const useSettings = () => {
         freshProfile.lastJob = currentJob;
 
         settings.value.hudBtnSize = DEFAULT_SETTINGS.hudBtnSize;
+        settings.value.mapElFontScale = DEFAULT_SETTINGS.mapElFontScale;
+        settings.value.showBuildings = DEFAULT_SETTINGS.showBuildings;
         settings.value.truckMarkerSize = DEFAULT_SETTINGS.truckMarkerSize;
         settings.value.compactTripFontSize =
             DEFAULT_SETTINGS.compactTripFontSize;

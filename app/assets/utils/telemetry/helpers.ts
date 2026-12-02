@@ -11,11 +11,11 @@ export function getTruckState(
     speedSamples: number[],
     maxSamples: number,
 ) {
-    const { x, z } = data.truck.current.position;
-    let truckCoords: [number, number];
+    const { x, z, y } = data.truck.current.position;
+    let truckCoords: [number, number] | null;
 
-    if (Math.abs(x) < 0.001 && Math.abs(z) < 0.001) {
-        truckCoords = [0, 0];
+    if (Math.abs(x) < 0.001 && Math.abs(y) < 0.001 && Math.abs(z) < 0.001) {
+        truckCoords = null;
     } else {
         truckCoords =
             selectedGame === "ets2"
@@ -139,12 +139,13 @@ export function getNavigationState(data: TelemetryPacket) {
 
 let cachedJobKey = "";
 let initialDeliveryMinutes = 0;
-export function getJobState(data: TelemetryPacket, selectedGame: GameType) {
+export function getJobState(data: TelemetryPacket) {
     let companyTarget = "";
     let cityTarget = "";
     let trailerCoords: [number, number] = [0, 0];
 
     const hasActiveJob = data.specialEvents.onJob;
+    const activeJobType = data.specialEvents.activeJobType;
 
     const destinationCity = data.job.cityDestinationId;
     const destinationCityName = cleanText(data.job.cityDestination);
@@ -212,6 +213,8 @@ export function getJobState(data: TelemetryPacket, selectedGame: GameType) {
 
     return {
         hasActiveJob,
+        activeJobType,
+
         cityTarget,
         companyTarget,
         trailerCoords,
@@ -225,6 +228,23 @@ export function getJobState(data: TelemetryPacket, selectedGame: GameType) {
         sourceCityName,
         sourceCompanyName,
         specialJob,
+    };
+}
+
+export function getBusJobState(data: TelemetryPacket) {
+    // Older telemetry plugins (scs-telemetry.dll before TruckNav 0.7.0)
+    // send no bus data; without this every update threw here.
+    const bus = data.busJob;
+    const stages = bus?.busStages ?? [];
+    const avgSatisfaction = bus?.busAverageSatisfaction ?? 0;
+    const stagesCount = bus?.busStagesCount ?? 0;
+    const currentStage = bus?.busCurrentStage ?? 0;
+
+    return {
+        stages,
+        avgSatisfaction,
+        stagesCount,
+        currentStage,
     };
 }
 
@@ -301,7 +321,7 @@ export function formatCompactNumber(value: number): string {
 function getCorrectHeading(
     rawGameHeading: number,
     truckSpeed: number,
-    currentCoords: [number, number],
+    currentCoords: [number, number] | null,
     lastPosition: [number, number] | null,
     headingOffset: number,
 ) {
@@ -309,7 +329,7 @@ function getCorrectHeading(
 
     const rawDegrees = -rawGameHeading * 360;
 
-    if (lastPosition && truckSpeed > 10) {
+    if (currentCoords && lastPosition && truckSpeed > 10) {
         const dist = Math.sqrt(
             Math.pow(currentCoords[0] - lastPosition[0], 2) +
                 Math.pow(currentCoords[1] - lastPosition[1], 2),

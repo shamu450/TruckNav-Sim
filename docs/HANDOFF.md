@@ -202,3 +202,18 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
   `electron/src/index.ts` now restarts it after an unexpected exit (2/5/10/30 s, then 60 s) and logs
   the exit code to `%APPDATA%\TruckNav\telemetry-crash-log.txt`. Cause of the exit still unknown:
   check that log next time it happens.
+
+## Merged upstream TruckNav 0.7.0 (2026-12-02)
+- Why: the re-downloaded map uses upstream's v2 road graph; our older code could not read it, so no route worked.
+- Upstream moved the road graph into `app/workers/route.worker.ts`. Our stop snapping now runs there too:
+  `SNAP_STOP` message -> `snapStopToRoad` (same rules as before, using upstream's yard-aware node search);
+  `RouteController.snapStopInWorker()` asks for it; `StopPlanner` takes `snapStop` instead of `graph`.
+- Upstream no longer drops waypoints that need a U-turn, so our "pinned stop" guard has nothing to do
+  (still sent, harmless).
+- MapCamera: upstream's delta-time smoothing render loop, with our gesture pause + zoom-settle handlers kept.
+- Upstream's recorded-clip voice (`VoiceNavigation.ts`, setting `hasVoiceNavigation`) stays off and has no
+  toggle: ours (`VoiceGuidance.ts`) does far more. Revisit if upstream's catches up.
+- `getBusJobState` tolerates telemetry without bus data (older scs-telemetry.dll); it threw on every update.
+- Tested live with ETS2 (free roam near Lacq): tap route (Best/Shortest/Scenic shown), service "nearest"
+  route (109 km, failed before), tap-to-add during navigation, wheel + pinch zoom on/away from the truck.
+- Pre-existing: `nuxi typecheck` reports other locales lacking our English-only settings keys (falls back to English).

@@ -68,7 +68,7 @@
     },
     "documentation": {
         "baseMapRequired": "Base Map Required",
-        "downloadMapData": "Download the map datat to enable live GPS navigation",
+        "downloadMapData": "Download the map data to enable live GPS navigation",
         "openRoad": "Open Road Ahead",
         "openRoadDescription": "No active delivery. Pick up a contract from the freight market or enjoy the drive"
     },
@@ -154,6 +154,8 @@
         "gelexFound": "found",
         "gelexNotFound": "not found",
         "breakBufferMinutes": "Driving time left at break",
+        "mapFontScale": "Map Font Scale",
+        "voiceNavigation": "Voice Navigation",
         "realTime": "Real",
         "rimColor": "Rim Color",
         "outerRim": "Outer Rim",
@@ -176,7 +178,10 @@
         "resetToDefaults": "Reset to Defaults",
         "releaseDate": "Release Date",
         "route": "Route",
+        "routeMode": "Routing",
+        "showDisc": "Show Disc",
         "selectComponents": "Select Components",
+        "showBuildings": "3D Buildings",
         "switchGameMaps": "Switch Game & Maps",
         "system": "System",
         "textTheme": "Text Theme",
@@ -188,6 +193,10 @@
         "turnArrows": "Turn Arrows",
         "typography": "Typography",
         "units": "Units"
+    },
+    "sheetSlide": {
+        "routes": "Routes",
+        "stops": "Stops"
     },
     "languages": {
         "czech": "Czech",

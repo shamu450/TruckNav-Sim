@@ -1,5 +1,7 @@
 import { MinHeap } from "~/assets/utils/routing/MinHeap";
 import { getBearing, getAngleDiff } from "~/assets/utils/map/maths";
+import type { RouteMode } from "~/composables/Settings";
+import type { RoadEdge } from "~/types";
 
 const MAX_EDGES = 4000000;
 
@@ -31,7 +33,7 @@ function ensureCoordCache(nodeCoords: Map<number, [number, number]>) {
     }
 }
 
-function ensureEdgesMapped(adjacency: Map<number, any[]>) {
+function ensureEdgesMapped(adjacency: Map<number, RoadEdge[]>) {
     if (isEdgesMapped) return;
     globalNextEdgeId = 0;
 
@@ -53,19 +55,17 @@ function fastDistKm(
     lng2: number,
     lat2: number,
 ): number {
-    const ky = 111.0;
-    const kx = 111.0 * 0.65;
-
-    const dy = (lat1 - lat2) * ky;
-    const dx = (lng1 - lng2) * kx;
-
-    return Math.sqrt(dx * dx + dy * dy);
+    const R_KM = 300.0;
+    const dx = (((lng1 - lng2) * Math.PI) / 180) * R_KM;
+    const y1 = Math.log(Math.tan(Math.PI / 4 + (lat1 * Math.PI) / 360)) * R_KM;
+    const y2 = Math.log(Math.tan(Math.PI / 4 + (lat2 * Math.PI) / 360)) * R_KM;
+    return Math.hypot(dx, y1 - y2);
 }
 
 const U_TURN_PENALTY = 100_000_000;
 function calculateTurnPenalty(
     currentArrivalHeading: number,
-    edge: any,
+    edge: RoadEdge,
     currentEdgeId: number,
     startEdgeId: number,
     startHeading: number | null,
@@ -82,9 +82,13 @@ function calculateTurnPenalty(
         );
         const angleDiff = Math.abs(getAngleDiff(startHeading, roadBearing));
 
+        if (startType === "yard") {
+            return angleDiff * 0.5;
+        }
+
         if (angleDiff > 75) return U_TURN_PENALTY;
         if (angleDiff > 45) return 1000;
-        return startType === "yard" ? 10 : 0;
+        return 0;
     }
 
     if (currentEdgeId !== startEdgeId && edge.hOut !== undefined) {
@@ -95,10 +99,7 @@ function calculateTurnPenalty(
             return angleDiff > 1.0 ? 50 : 0;
         }
 
-        if (angleDiff > 2.8) return U_TURN_PENALTY;
-        if (angleDiff > 1.5) return 10_000;
-        if (angleDiff > 1.0) return 1000;
-        if (angleDiff > 0.4) return 500;
+        if (angleDiff > 2.35) return U_TURN_PENALTY;
     }
 
     return 0;
@@ -153,11 +154,12 @@ export const calculateRoute = (
     start: number,
     possibleEnds: Set<number | undefined>,
     startHeading: number | null,
-    adjacency: Map<number, any[]>,
+    adjacency: Map<number, RoadEdge[]>,
     nodeCoords: Map<number, [number, number]>,
     startType: "road" | "yard" = "road",
     ownedDlcs: number[],
     targetLocation?: [number, number],
+    routeMode?: RouteMode,
 ): {
     path: [number, number][];
     nodeSequence: number[];
@@ -200,27 +202,36 @@ export const calculateRoute = (
     const startLat = flatCoords[start * 2 + 1]!;
 
     const distKm = fastDistKm(startLng, startLat, destLng, destLat);
-    const maxIterations = 70000 + distKm * 5000;
+    const baseMaxIter = Math.max(200000, 70000 + distKm * 100000);
+    const maxIterations =
+        routeMode && routeMode !== "shortest" ? baseMaxIter * 2 : baseMaxIter;
 
-    const HEURISTIC_SCALE = 1.0;
+    const R = 300000;
+    const DEG_TO_M = 5235.98775598;
+    const destMercY =
+        Math.log(Math.tan(Math.PI / 4 + (destLat * Math.PI) / 360)) * R;
 
     const getHeuristic = (id: number) => {
         const nLng = flatCoords[id * 2]!;
         const nLat = flatCoords[id * 2 + 1]!;
-        const dx = nLng - destLng;
-        const dy = nLat - destLat;
-        return Math.sqrt(dx * dx + dy * dy) * 100 * HEURISTIC_SCALE;
+        const dx = (nLng - destLng) * DEG_TO_M;
+        const nMercY =
+            Math.log(Math.tan(Math.PI / 4 + (nLat * Math.PI) / 360)) * R;
+        const dy = nMercY - destMercY;
+        return Math.hypot(dx, dy);
     };
 
     cache_costs[START_EDGE_ID] = 0;
     openHeap.push(START_EDGE_ID, 0);
 
-    let foundEndEdgeId: number | null = null;
+    const SNAP_PENALTY_FACTOR = 15;
+    let bestEndEdgeId: number | null = null;
+    let bestEndTotalCost = Infinity;
     let iterations = 0;
 
     while (openHeap.size() > 0) {
         iterations++;
-        if (iterations > maxIterations) return null;
+        if (iterations > maxIterations) break;
 
         const currentEdgeId = openHeap.pop();
         if (currentEdgeId === undefined) break;
@@ -233,16 +244,25 @@ export const calculateRoute = (
                 ? start
                 : edge_target[currentEdgeId]!;
 
-        if (possibleEnds.has(currentId)) {
-            foundEndEdgeId = currentEdgeId;
+        const currentG = cache_costs[currentEdgeId]!;
+
+        if (bestEndEdgeId !== null && currentG >= bestEndTotalCost) {
             break;
+        }
+
+        if (possibleEnds.has(currentId)) {
+            const totalWithSnap =
+                currentG + getHeuristic(currentId) * SNAP_PENALTY_FACTOR;
+            if (totalWithSnap < bestEndTotalCost) {
+                bestEndTotalCost = totalWithSnap;
+                bestEndEdgeId = currentEdgeId;
+            }
         }
 
         const currentArrivalHeading =
             currentEdgeId === START_EDGE_ID ? 0 : edge_hIn[currentEdgeId];
         const prevId =
             currentEdgeId === START_EDGE_ID ? -1 : edge_source[currentEdgeId];
-        const currentG = cache_costs[currentEdgeId]!;
 
         const neighbors = adjacency.get(currentId);
         if (!neighbors) continue;
@@ -253,7 +273,7 @@ export const calculateRoute = (
 
         for (let i = 0; i < neighbors.length; i++) {
             const edge = neighbors[i]!;
-            const neighborEdgeId = edge.edgeId;
+            const neighborEdgeId = edge.edgeId!;
 
             // DLC Check
             const dlcId = edge.requiredDlc || 0;
@@ -267,24 +287,39 @@ export const calculateRoute = (
                 continue;
             }
 
-            let stepCost = edge.weight || 1;
+            const baseWeight = edge.weight || 1;
+            let stepCost = baseWeight;
 
-            if (!edge.isFerry && ferryGraceCounter === 0) {
-                const nLng = flatCoords[neighborNodeId * 2]!;
-                const nLat = flatCoords[neighborNodeId * 2 + 1]!;
+            if (!edge.isFerry) {
+                if (routeMode === "best") {
+                    if (edge.roadTier === 3) stepCost = baseWeight * 1.0;
+                    if (edge.roadTier === 2) stepCost = baseWeight * 1.08;
+                    if (edge.roadTier === 1) stepCost = baseWeight * 1.18;
+                    if (edge.roadTier === 0) stepCost = baseWeight * 1.28;
+                } else if (routeMode === "scenic") {
+                    if (edge.roadTier === 3) stepCost = baseWeight * 2;
+                    if (edge.roadTier === 2) stepCost = baseWeight * 1.6;
+                    if (edge.roadTier === 1) stepCost = baseWeight * 1.2;
+                    if (edge.roadTier === 0) stepCost = baseWeight * 1;
+                }
 
-                stepCost += calculateTurnPenalty(
-                    currentArrivalHeading!,
-                    edge,
-                    currentEdgeId,
-                    START_EDGE_ID,
-                    startHeading,
-                    startType,
-                    cLng,
-                    cLat,
-                    nLng,
-                    nLat,
-                );
+                if (ferryGraceCounter === 0) {
+                    const nLng = flatCoords[neighborNodeId * 2]!;
+                    const nLat = flatCoords[neighborNodeId * 2 + 1]!;
+
+                    stepCost += calculateTurnPenalty(
+                        currentArrivalHeading!,
+                        edge,
+                        currentEdgeId,
+                        START_EDGE_ID,
+                        startHeading,
+                        startType,
+                        cLng,
+                        cLat,
+                        nLng,
+                        nLat,
+                    );
+                }
             }
 
             const tentativeG = currentG + Math.max(1, stepCost);
@@ -304,9 +339,9 @@ export const calculateRoute = (
         }
     }
 
-    if (foundEndEdgeId === null) return null;
+    if (bestEndEdgeId === null) return null;
 
-    return reconstructPath(foundEndEdgeId, start, START_EDGE_ID, flatCoords);
+    return reconstructPath(bestEndEdgeId, start, START_EDGE_ID, flatCoords);
 };
 
 export const mergeClosePoints = (

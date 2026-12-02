@@ -26,10 +26,6 @@ import {
     type DriverHours,
 } from "~/assets/utils/mods/driverHours";
 import { getBearing } from "~/assets/utils/map/maths";
-import {
-    mainRoadNetwork,
-    snapStopToRoad,
-} from "~/assets/utils/routing/stopSnapping";
 
 type LngLat = [number, number];
 export type StopType = "sleep" | "fuel" | "service";
@@ -69,12 +65,12 @@ export const useStopPlanner = (opts: {
     pinStop: (coords: LngLat) => void;
     /** Remove a stop that was just added (too long a detour). */
     removeStop: (coords: LngLat) => Promise<void>;
-    /** TruckNav's road graph, to move stops onto drivable road points. */
-    graph: {
-        adjacency: Map<number, { to: number; hOut?: number }[]>;
-        nodeCoords: Map<number, LngLat>;
-        getClosestNodes: (p: LngLat, limit: number, radiusDeg: number) => number[];
-    };
+    /**
+     * Moves a stop onto a road point the route can reach and leave (done in
+     * the route worker, which holds the road graph). With a route bearing,
+     * prefers a road point going that way. Null: none nearby.
+     */
+    snapStop: (coords: LngLat, bearing?: number) => Promise<LngLat | null>;
     /** True while TruckNav is calculating a route (it ignores new requests then). */
     isCalculating: Ref<boolean>;
     /** Replace any route with one to these coords (free roam). */
@@ -178,8 +174,6 @@ export const useStopPlanner = (opts: {
         return false;
     }
 
-    let mainNetwork: Set<number> | null = null;
-    let mainNetworkSize = -1;
 
     /** Compass bearing of the current route around a path index. */
     function routeBearingAt(i: number): number | undefined {
@@ -191,31 +185,14 @@ export const useStopPlanner = (opts: {
         return getBearing(a, b);
     }
 
-    function ensureMainNetwork(): Set<number> {
-        const { adjacency, nodeCoords } = opts.graph;
-        if (!mainNetwork || mainNetworkSize !== adjacency.size) {
-            mainNetwork = mainRoadNetwork(adjacency, nodeCoords.keys());
-            mainNetworkSize = adjacency.size;
-        }
-        return mainNetwork;
-    }
-
     /** A drivable road point near a place (free roam: no route bearing). */
-    function drivablePointNear(coords: LngLat): LngLat | null {
-        const { nodeCoords, getClosestNodes } = opts.graph;
-        return snapStopToRoad(coords, getClosestNodes, nodeCoords, ensureMainNetwork());
+    function drivablePointNear(coords: LngLat): Promise<LngLat | null> {
+        return opts.snapStop(coords);
     }
 
     /** Stop position moved onto a road point the route can reach and leave. */
-    function toRoadPoint(c: StopChoice): LngLat | null {
-        const { adjacency, nodeCoords, getClosestNodes } = opts.graph;
-        const main = ensureMainNetwork();
-        const bearing = routeBearingAt(c.routeIndex);
-        return (
-            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, main, bearing, adjacency) ??
-            // No same-direction road point: fall back to any drivable one.
-            snapStopToRoad(c.coords, getClosestNodes, nodeCoords, main)
-        );
+    function toRoadPoint(c: StopChoice): Promise<LngLat | null> {
+        return opts.snapStop(c.coords, routeBearingAt(c.routeIndex));
     }
 
     /** Try candidates best first (up to 3); returns the one added, if any. */
@@ -230,7 +207,7 @@ export const useStopPlanner = (opts: {
         const roads: { c: StopChoice; road: LngLat }[] = [];
         for (const c of candidates) {
             if (roads.length >= DETOUR_CANDIDATES) break;
-            const road = toRoadPoint(c);
+            const road = await toRoadPoint(c);
             if (!road) continue;
             if (isDuplicate(road)) return "duplicate";
             roads.push({ c, road });
@@ -524,7 +501,8 @@ export const useStopPlanner = (opts: {
                 // road; the road points nearest to them may not be drivable
                 // (no route found). Aim at a drivable road point beside it,
                 // as stops on a route do.
-                const target = drivablePointNear(cand.coords) ?? cand.coords;
+                const target =
+                    (await drivablePointNear(cand.coords)) ?? cand.coords;
                 await waitUntilIdle();
                 await opts.routeTo(target);
                 if (opts.routeFound.value !== true) continue;

@@ -27,11 +27,12 @@ export async function initializeMap(
 
     async function loadPmtiles(fileName: string, key: string) {
         const folder = getActiveMapFolder(settings.value);
+        let pmtilesInstance: InstanceType<typeof PMTiles>;
 
         if (isMobile.value) {
             try {
                 const localServerUrl = `http://localhost:8765/maps/${folder}/map-data/tiles/${fileName}.mp3`;
-                const pmtilesInstance = new PMTiles(localServerUrl);
+                pmtilesInstance = new PMTiles(localServerUrl);
                 pmtilesInstance.source.getKey = () => key;
 
                 const testCheck = await fetch(localServerUrl, {
@@ -41,7 +42,18 @@ export async function initializeMap(
 
                 protocol.add(pmtilesInstance);
                 if (key === "all-data") setFacilitySource(pmtilesInstance);
-                return;
+
+                const meta: any = await pmtilesInstance
+                    .getMetadata()
+                    .catch(() => null);
+
+                const layers = meta?.vector_layers;
+
+                if (Array.isArray(layers) && layers.length > 0) {
+                    return new Set(layers.map((layer: any) => layer.id));
+                } else {
+                    return null;
+                }
             } catch {
                 console.warn("[PMTiles] Local server failed. Fallback to blob");
             }
@@ -53,17 +65,31 @@ export async function initializeMap(
         );
         const response = await fetch(url);
         const blob = await response.blob();
-        const pmtilesInstance = new PMTiles(new BlobSource(blob, key));
+        pmtilesInstance = new PMTiles(new BlobSource(blob, key));
         protocol.add(pmtilesInstance);
         // Parking / fuel points for sleep and fuel stops are read from here.
         if (key === "all-data") setFacilitySource(pmtilesInstance);
         console.log(`[PMTiles] Running on Blob fallback: ${fileName}`);
+
+        const meta: any = await pmtilesInstance.getMetadata().catch(() => null);
+
+        const layers = meta?.vector_layers;
+
+        if (Array.isArray(layers) && layers.length > 0) {
+            return new Set(layers.map((layer: any) => layer.id));
+        } else {
+            return null;
+        }
     }
 
-    await Promise.all([
+    const tileLayers = await Promise.all([
         loadPmtiles("roads", "roads"),
         loadPmtiles("map-data-combined", "all-data"),
     ]);
+    const allDataLayers = tileLayers[1];
+
+    const hasAllDataLayer = (layerId: string) =>
+        allDataLayers === null || allDataLayers.has(layerId);
 
     const style: StyleSpecification = {
         version: 8,
@@ -107,6 +133,11 @@ export async function initializeMap(
         [23, 25],
     ];
 
+    const grandUtopiaBounds: [number[], number[]] = [
+        [-56, -15],
+        [-22, 24],
+    ];
+
     const baseAtsBounds: [number[], number[]] = [
         [-30, -23],
         [23, 25],
@@ -117,18 +148,27 @@ export async function initializeMap(
         [23, 25],
     ];
 
-    const grandUtopiaBounds: [number[], number[]] = [
-        [-56, -15],
-        [-22, 24],
+    const atsNaMegaComboBounds: [number[], number[]] = [
+        [-30, -23],
+        [40, 40],
     ];
 
     const getEtsBounds = () => {
         if (activeSettings.value.activeMod === "grand-utopia")
             return grandUtopiaBounds;
 
-        if (activeSettings.value.activeMod !== "none") return modsEtsBounds;
+        if (isMods) return modsEtsBounds;
 
         return baseEtsBounds;
+    };
+
+    const getAtsBounds = () => {
+        if (activeSettings.value.activeMod === "ats-na-mega-combo")
+            return atsNaMegaComboBounds;
+
+        if (isMods) return modsAtsBounds;
+
+        return baseAtsBounds;
     };
 
     const baseEtsCenter = [0, 0];
@@ -155,7 +195,7 @@ export async function initializeMap(
             collectResourceTiming: false,
             maxBounds: getEtsBounds(),
 
-            pixelRatio: Math.min(window.devicePixelRatio, 1.4),
+            pixelRatio: Math.min(window.devicePixelRatio, 1.7),
 
             maxTileCacheSize: 250,
         },
@@ -171,9 +211,9 @@ export async function initializeMap(
             fadeDuration: 250,
             attributionControl: false,
             collectResourceTiming: false,
-            maxBounds: isMods ? modsAtsBounds : baseAtsBounds,
+            maxBounds: getAtsBounds(),
 
-            pixelRatio: Math.min(window.devicePixelRatio, 1.4),
+            pixelRatio: Math.min(window.devicePixelRatio, 1.7),
 
             maxTileCacheSize: 250,
         },
@@ -196,6 +236,8 @@ export async function initializeMap(
     });
 
     map.on("load", async () => {
+        const fontOffset = settings.value.mapElFontScale;
+
         map.addSource("all-data", {
             type: "vector",
             url: "pmtiles://all-data",
@@ -213,45 +255,20 @@ export async function initializeMap(
         });
 
         // DISPLAYING COUNTRY DELIMITATIONS
-        map.addLayer({
-            id: "country-borders",
-            type: "fill",
-            source: "all-data",
-            "source-layer": "countries",
-            paint: {
-                "fill-color": activeSettings.value?.landColor
-                    ? darkenColor(activeSettings.value.landColor, 0.4)
-                    : "#3d546e",
-                "fill-opacity": 0.4,
-            },
-        });
-
-        ////
-        //// LAYERS FOR DISPLAYING
-        //// FROM SOURCES
-        ////
-        // OUTLINE
-        map.addLayer({
-            id: "water-outline",
-            type: "line",
-            source: "all-data",
-            "source-layer": "water",
-            paint: {
-                "line-color": activeSettings.value?.landColor
-                    ? darkenColor(activeSettings.value.landColor, 0.15)
-                    : "#1e3a5f",
-                "line-width": [
-                    "interpolate",
-                    ["linear"],
-                    ["zoom"],
-                    5,
-                    2.5,
-                    10,
-                    5,
-                ],
-                "line-opacity": 0.7,
-            },
-        });
+        if (hasAllDataLayer("countries")) {
+            map.addLayer({
+                id: "country-borders",
+                type: "fill",
+                source: "all-data",
+                "source-layer": "countries",
+                paint: {
+                    "fill-color": activeSettings.value?.landColor
+                        ? darkenColor(activeSettings.value.landColor, 0.4)
+                        : "#3d546e",
+                    "fill-opacity": 0.4,
+                },
+            });
+        }
 
         // THICK ROADS
         map.addLayer({
@@ -287,42 +304,44 @@ export async function initializeMap(
         });
 
         // POLYGONS FOR PARKING ETC
-        map.addLayer({
-            id: "maparea-zones",
-            type: "fill",
-            source: "all-data",
-            "source-layer": "mapareas",
-            paint: {
-                "fill-color": [
-                    "match",
-                    ["get", "color"],
-                    0,
-                    "#3d546e",
-                    1,
-                    "#4a5f7a",
-                    2,
-                    "#556b7f",
-                    3,
-                    "#6b7f93",
-                    4,
-                    "#7d93a7",
-                    "#3d546e",
-                ],
-                "fill-opacity": 0.5,
-            },
-        });
+        if (hasAllDataLayer("mapareas")) {
+            map.addLayer({
+                id: "maparea-zones",
+                type: "fill",
+                source: "all-data",
+                "source-layer": "mapareas",
+                paint: {
+                    "fill-color": [
+                        "match",
+                        ["get", "color"],
+                        0,
+                        "#3d546e",
+                        1,
+                        "#4a5f7a",
+                        2,
+                        "#556b7f",
+                        3,
+                        "#6b7f93",
+                        4,
+                        "#7d93a7",
+                        "#3d546e",
+                    ],
+                    "fill-opacity": 0.5,
+                },
+            });
+        }
 
         // PREFABS FOR SERVICE AREAS     ETC
-        const color0 = blendWithBg(
-            lightenColor(activeSettings.value.themeColor, 0.3),
-            0.6,
-        );
-        const color1 = blendWithBg(
-            lightenColor(activeSettings.value.themeColor, 0),
-            0.6,
-        );
-        map.addLayer(
-            {
+        if (hasAllDataLayer("prefabs")) {
+            const color0 = blendWithBg(
+                lightenColor(activeSettings.value.themeColor, 0.3),
+                0.6,
+            );
+            const color1 = blendWithBg(
+                lightenColor(activeSettings.value.themeColor, 0),
+                0.6,
+            );
+            map.addLayer({
                 id: "prefab-zones",
                 type: "fill",
                 source: "all-data",
@@ -343,43 +362,46 @@ export async function initializeMap(
                     ],
                 },
                 minzoom: 8,
-            },
-            "roads",
-        );
+            });
+        }
 
         // DISPLAYING VILLAGE NAMES
-        map.addLayer({
-            id: "village-labels",
-            type: "symbol",
-            source: "all-data",
-            "source-layer": "ets2villages",
-            layout: {
-                "text-field": ["get", "name"],
-                "text-font": [activeSettings.value.fontFamily || "Jakarta"],
-                "text-size": 13,
-                "text-anchor": "center",
-                "text-offset": [0, 0],
-                "text-allow-overlap": false,
-                "text-ignore-placement": false,
-            },
-            paint: {
-                "text-color": "#ffffff",
-            },
-            minzoom: 9,
-        });
+        if (hasAllDataLayer("ets2villages")) {
+            map.addLayer({
+                id: "village-labels",
+                type: "symbol",
+                source: "all-data",
+                "source-layer": "ets2villages",
+                layout: {
+                    "text-field": ["get", "name"],
+                    "text-font": [activeSettings.value.fontFamily || "Jakarta"],
+                    "text-size": 13 + fontOffset,
+                    "text-anchor": "center",
+                    "text-offset": [0, 0],
+                    "text-allow-overlap": false,
+                    "text-ignore-placement": false,
+                },
+                paint: {
+                    "text-color": "#ffffff",
+                },
+                minzoom: 9,
+            });
+        }
 
         // DISPLAYING STATE DELIMITATIONS
-        map.addLayer({
-            id: "state-borders",
-            type: "line",
-            source: "all-data",
-            "source-layer": "states",
-            paint: {
-                "line-color": "#3d546e",
-                "line-width": 2,
-                "line-opacity": 0.4,
-            },
-        });
+        if (hasAllDataLayer("states")) {
+            map.addLayer({
+                id: "state-borders",
+                type: "line",
+                source: "all-data",
+                "source-layer": "states",
+                paint: {
+                    "line-color": "#3d546e",
+                    "line-width": 2,
+                    "line-opacity": 0.4,
+                },
+            });
+        }
 
         // ALL SPRITE SHEETS
         map.addLayer({
@@ -416,6 +438,89 @@ export async function initializeMap(
             },
         });
 
+        // 3D BUILDING FOOTPRINTS
+        if (hasAllDataLayer("footprints")) {
+            const landCol = activeSettings.value?.landColor;
+            const buildingColor = lightenColor(landCol, 0.08);
+
+            map.addLayer(
+                {
+                    id: "footprints-3d",
+                    type: "fill-extrusion",
+                    source: "all-data",
+                    "source-layer": "footprints",
+                    minzoom: 11,
+                    layout: {
+                        visibility: settings.value.showBuildings
+                            ? "visible"
+                            : "none",
+                    },
+                    paint: {
+                        "fill-extrusion-color": buildingColor,
+                        "fill-extrusion-height": [
+                            "*",
+                            18,
+                            ["coalesce", ["get", "height"], 6],
+                        ],
+                        "fill-extrusion-base": 0,
+                        "fill-extrusion-vertical-gradient": true,
+                        "fill-extrusion-opacity": [
+                            "interpolate",
+                            ["linear"],
+                            ["zoom"],
+                            11,
+                            0,
+                            11.5,
+                            0.65,
+                        ],
+                    },
+                },
+                "all-sprites",
+            );
+        }
+
+        // 3D PREFAB COMPANY BUILDINGS
+        if (hasAllDataLayer("prefabs")) {
+            const prefabBuildingColor = blendWithBg(
+                lightenColor(activeSettings.value.themeColor, 0),
+                0.6,
+            );
+
+            map.addLayer(
+                {
+                    id: "prefab-buildings-3d",
+                    type: "fill-extrusion",
+                    source: "all-data",
+                    "source-layer": "prefabs",
+                    filter: ["==", ["get", "color"], 2],
+                    minzoom: 10,
+                    layout: {
+                        visibility: settings.value.showBuildings
+                            ? "visible"
+                            : "none",
+                    },
+                    paint: {
+                        "fill-extrusion-color": prefabBuildingColor,
+                        "fill-extrusion-height": 160,
+                        "fill-extrusion-base": 0,
+                        "fill-extrusion-vertical-gradient": true,
+                        "fill-extrusion-opacity": [
+                            "interpolate",
+                            ["linear"],
+                            ["zoom"],
+                            10,
+                            0,
+                            11,
+                            0.85,
+                        ],
+                    },
+                },
+                map.getLayer("village-labels")
+                    ? "village-labels"
+                    : "all-sprites",
+            );
+        }
+
         // ROAD POI TYPE
         map.addLayer({
             id: "road-sprites",
@@ -450,7 +555,7 @@ export async function initializeMap(
             layout: {
                 "text-field": ["get", "name"],
                 "text-font": [activeSettings.value.fontFamily || "Jakarta"],
-                "text-size": 15,
+                "text-size": 15 + fontOffset,
                 "text-anchor": "bottom",
                 "text-offset": [0, -0.3],
                 "text-allow-overlap": false,
@@ -475,7 +580,7 @@ export async function initializeMap(
             "source-layer": "cities",
             layout: {
                 "text-field": ["get", "name"],
-                "text-size": 18,
+                "text-size": 18 + fontOffset,
                 "text-font": [activeSettings.value.fontFamily || "Jakarta"],
                 "text-anchor": "bottom",
                 "text-offset": [0, -0.3],
@@ -499,7 +604,7 @@ export async function initializeMap(
             "source-layer": "countrynames",
             layout: {
                 "text-field": ["get", "name"],
-                "text-size": 20,
+                "text-size": 20 + fontOffset,
                 "text-font": [activeSettings.value.fontFamily || "Jakarta"],
                 "text-anchor": "bottom",
                 "text-offset": [0, -0.3],

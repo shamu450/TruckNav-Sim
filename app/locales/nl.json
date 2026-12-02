@@ -136,6 +136,8 @@
         "estimatedTime": "Geschatte tijd",
         "gameTime": "Game",
         "guidedNavigation": "Begeleide navigatie",
+        "mapFontScale": "Lettertypeschaal kaart",
+        "voiceNavigation": "Spraaknavigatie",
         "realTime": "Realtime",
         "rimColor": "Randkleur",
         "outerRim": "Buitenrand",
@@ -158,7 +160,10 @@
         "resetToDefaults": "Standaardinstellingen herstellen",
         "releaseDate": "Releasedatum",
         "route": "Route",
+        "routeMode": "Routeberekening",
+        "showDisc": "Schijf tonen",
         "selectComponents": "Componenten selecteren",
+        "showBuildings": "3D-gebouwen",
         "switchGameMaps": "Wissel van game & kaarten",
         "system": "Systeem",
         "textTheme": "Tekstthema",
@@ -170,6 +175,10 @@
         "turnArrows": "Afslaande pijlen",
         "typography": "Typografie",
         "units": "Eenheden"
+    },
+    "sheetSlide": {
+        "routes": "Routes",
+        "stops": "Stops"
     },
     "languages": {
         "czech": "Tsjechisch",

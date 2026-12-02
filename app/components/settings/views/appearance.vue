@@ -2,7 +2,7 @@
 import { generateTruckIcon } from "~/assets/utils/map/markers";
 import { anim } from "~/assets/utils/animations/anim";
 
-const { activeSettings, updateProfile } = useSettings();
+const { settings, activeSettings, updateGlobal, updateProfile } = useSettings();
 const { t } = useTranslations();
 
 const isFontSelectOpened = ref(false);
@@ -17,9 +17,10 @@ if (activeTab) {
     });
 }
 
-const isTextThemeLight = computed(
-    () => activeSettings.value.textColor === "light",
-);
+const lightDarkOptions = computed(() => [
+    { label: t("settings.dark"), value: "dark" },
+    { label: t("settings.light"), value: "light" },
+]);
 
 const fontItems = ref([
     "Jakarta",
@@ -35,8 +36,14 @@ const fontItems = ref([
     "Commissioner",
 ]);
 
-function toggleTextColor() {
-    updateProfile("textColor", isTextThemeLight.value ? "dark" : "light");
+function cycleTextColor() {
+    const options = lightDarkOptions.value;
+    const currentIndex = options.findIndex(
+        (o) => o.value === activeSettings.value.textColor,
+    );
+
+    const nextOption = options[(currentIndex + 1) % options.length]!;
+    updateProfile("textColor", nextOption.value as TextTheme);
 }
 
 function updateFont(val: string) {
@@ -51,6 +58,14 @@ function toggleOuterRim() {
     updateProfile("outerRimEnabled", !activeSettings.value.outerRimEnabled);
 }
 
+function toggleDisc() {
+    updateProfile("discEnabled", !activeSettings.value.discEnabled);
+}
+
+function toggleShowBuildings() {
+    updateGlobal("showBuildings", !settings.value.showBuildings);
+}
+
 function toggleGlowEffect() {
     updateProfile("glowEnabled", !activeSettings.value.glowEnabled);
 }
@@ -59,7 +74,7 @@ async function updatePreviewIcon() {
     const img = await generateTruckIcon(
         activeSettings.value.arrowColor,
         activeSettings.value.discColor,
-        activeSettings.value.rimColor,
+        activeSettings.value.discEnabled,
     );
     truckImgSrc.value = img.src;
 }
@@ -69,6 +84,7 @@ watch(
         () => activeSettings.value.arrowColor,
         () => activeSettings.value.discColor,
         () => activeSettings.value.rimColor,
+        () => activeSettings.value.discEnabled,
     ],
     updatePreviewIcon,
     {
@@ -161,6 +177,41 @@ const handlePanelEnter = (el: Element, done: () => void, query: string) => {
                     <PreviewSetting :height="150">
                         <MapColorPreview />
                     </PreviewSetting>
+
+                    <div class="small-separator"></div>
+
+                    <IncreaseOption
+                        :option-title="t('settings.mapFontScale')"
+                        setting-name="mapElFontScale"
+                        :max-value="15"
+                        :min-value="-10"
+                        :amount="1"
+                        unit=""
+                    >
+                        <template #icon>
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:letter-text" class="icon" />
+                            </div>
+                        </template>
+                    </IncreaseOption>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleShowBuildings"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon
+                                    name="lucide:building-complex"
+                                    class="icon"
+                                />
+                            </div>
+
+                            <p>{{ t("settings.showBuildings") }}</p>
+                        </div>
+
+                        <Switch :is-active="settings.showBuildings" />
+                    </div>
                 </div>
             </div>
 
@@ -193,6 +244,20 @@ const handlePanelEnter = (el: Element, done: () => void, query: string) => {
                             </div>
                         </template>
                     </ColorOption>
+
+                    <div class="small-separator"></div>
+
+                    <div class="option setting stacked" @click="toggleDisc">
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:circle-check" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.showDisc") }}</p>
+                        </div>
+
+                        <Switch :is-active="activeSettings.discEnabled" />
+                    </div>
 
                     <div class="small-separator"></div>
 
@@ -229,7 +294,10 @@ const handlePanelEnter = (el: Element, done: () => void, query: string) => {
                     >
                         <template #icon>
                             <div class="icon-wrapper">
-                                <Icon name="lucide:circle" class="icon" />
+                                <Icon
+                                    name="lucide:pencil-sparkles"
+                                    class="icon"
+                                />
                             </div>
                         </template>
                     </ColorOption>
@@ -242,7 +310,7 @@ const handlePanelEnter = (el: Element, done: () => void, query: string) => {
                     >
                         <div class="option-title">
                             <div class="icon-wrapper">
-                                <Icon name="lucide:circle-check" class="icon" />
+                                <Icon name="lucide:sparkles" class="icon" />
                             </div>
 
                             <p>{{ t("settings.glowEffect") }}</p>
@@ -270,10 +338,7 @@ const handlePanelEnter = (el: Element, done: () => void, query: string) => {
                 </p>
 
                 <div class="items-wrapper-stacked">
-                    <div
-                        class="option setting stacked"
-                        @click="toggleTextColor"
-                    >
+                    <div class="option setting stacked" @click="cycleTextColor">
                         <div class="option-title">
                             <div class="icon-wrapper">
                                 <Icon name="lucide:type-outline" class="icon" />
@@ -283,9 +348,11 @@ const handlePanelEnter = (el: Element, done: () => void, query: string) => {
                         </div>
 
                         <SegmentedControl
-                            :left-option="t('settings.light')"
-                            :right-option="t('settings.dark')"
-                            :active="isTextThemeLight"
+                            :options="lightDarkOptions"
+                            :model-value="activeSettings.textColor"
+                            @update:model-value="
+                                updateProfile('textColor', $event as TextTheme)
+                            "
                             size="normal"
                         />
                     </div>

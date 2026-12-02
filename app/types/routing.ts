@@ -1,3 +1,5 @@
+import type { RouteMode } from "~/composables/Settings";
+
 export interface RoadEdge {
     to: number; // ID of the next Node this road leads to
     weight: number; // Distance
@@ -10,6 +12,8 @@ export interface RoadEdge {
     pointCount: number; // How many visual points are there on this road
     maneuverType: number; // Turn type
     exitNumber: number; // Roundabout exit number
+    roadTier: number; // Road tiers (local, freeway etc)
+    edgeId?: number;
 }
 
 export interface TripSegment {
@@ -39,6 +43,7 @@ export interface CalcMultiRoutePayload {
      * yard is normal). Missing = TruckNav's default behaviour.
      */
     pinnedWaypoints?: boolean[];
+    routeMode?: RouteMode;
 }
 
 export interface NodeIndexItem {
@@ -48,4 +53,12 @@ export interface NodeIndexItem {
     maxY: number;
     id: number;
     coord: [number, number];
+}
+
+export interface YardPolygonItem {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    ring: [number, number][];
 }

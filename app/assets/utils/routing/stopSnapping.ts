@@ -93,7 +93,7 @@ const toCompass = (rad: number) =>
 export function snapStopToRoad(
     stop: LngLat,
     getClosestNodes: (p: LngLat, limit: number, radiusDeg: number) => number[],
-    nodeCoords: Map<number, LngLat>,
+    nodeCoords: { get(id: number): LngLat | undefined },
     main: Set<number>,
     /**
      * Compass bearing of the route where the stop is. When given, only road

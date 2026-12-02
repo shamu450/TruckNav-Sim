@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import {
+    getBusJobState,
     getGameState,
     getJobState,
     getNavigationState,
@@ -14,10 +15,11 @@ import type {
     TelemetryUpdate,
     TelemetryPacket,
     TruckDamageData,
+    BusJob,
 } from "~/types";
 
 const truckState = reactive<TruckState>({
-    truckCoords: [0, 0],
+    truckCoords: null,
     truckHeading: 0,
     truckSpeed: 0,
     averageSpeed: 80,
@@ -56,6 +58,7 @@ const navigationState = reactive<NavigationState>({
 
 const jobState = reactive<JobState>({
     hasActiveJob: false,
+    activeJobType: "None",
     income: 0,
     deadlineTime: new Date(),
     remainingTime: 0,
@@ -74,11 +77,19 @@ const jobState = reactive<JobState>({
     cargo: { mass: 0, name: "", cargoDamage: 0 },
 });
 
+const busJobState = reactive<BusJob>({
+    busStages: [],
+    busAverageSatisfaction: 0,
+    busStagesCount: 0,
+    busCurrentStage: 0,
+});
+
 let lastPosition: [number, number] | null = null;
 let headingOffset = 0;
 
 let socket: WebSocket | null = null;
 
+let lastRpcSignature = "";
 function sendDiscordRpcState(payload: {
     game: string;
     connected: boolean;
@@ -94,10 +105,19 @@ function sendDiscordRpcState(payload: {
     const electronApi = (window as any).electronAPI;
     if (!electronApi?.updateDiscordRpc) return;
 
+    const signature = `${payload.game}|${payload.connected}|
+    ${payload.hasActiveJob}|${payload.sourceCity ?? ""}|
+    ${payload.destinationCity ?? ""}|${payload.cargoName ?? ""}
+    |${payload.truckBrand ?? ""}|${payload.truckName ?? ""}`;
+
+    if (signature === lastRpcSignature) return;
+    lastRpcSignature = signature;
+
     electronApi.updateDiscordRpc(payload);
 }
 
 function clearDiscordRpcState() {
+    lastRpcSignature = "";
     if (typeof window === "undefined") return;
 
     const electronApi = (window as any).electronAPI;
@@ -241,6 +261,7 @@ export function useEtsTelemetry() {
 
         const {
             hasActiveJob,
+            activeJobType,
             cityTarget: destinationCity,
             companyTarget: destinationCompany,
             income,
@@ -252,10 +273,11 @@ export function useEtsTelemetry() {
             sourceCompanyName,
             initialDeliveryMinutes,
             specialJob,
-        } = getJobState(data, settings.value.selectedGame);
+        } = getJobState(data);
 
         Object.assign(jobState, {
             hasActiveJob: hasActiveJob,
+            activeJobType: activeJobType,
             destinationCity: destinationCity,
             destinationCompany: destinationCompany,
             income: income,
@@ -268,6 +290,16 @@ export function useEtsTelemetry() {
             sourceCityName: sourceCityName,
             sourceCompanyName: sourceCompanyName,
             specialJob: specialJob,
+        });
+
+        const { stages, avgSatisfaction, stagesCount, currentStage } =
+            getBusJobState(data);
+
+        Object.assign(busJobState, {
+            busStages: stages,
+            busAverageSatisfaction: avgSatisfaction,
+            busStagesCount: stagesCount,
+            busCurrentStage: currentStage,
         });
 
         sendDiscordRpcState({
@@ -310,7 +342,7 @@ export function useEtsTelemetry() {
         });
 
         Object.assign(truckState, {
-            truckCoords: [0, 0],
+            truckCoords: null,
             truckHeading: 0,
             truckSpeed: 0,
         });
@@ -345,6 +377,7 @@ export function useEtsTelemetry() {
         ...toRefs(truckDamageState),
         ...toRefs(gameState),
         ...toRefs(jobState),
+        ...toRefs(busJobState),
         startTelemetry,
         stopTelemetry,
     };

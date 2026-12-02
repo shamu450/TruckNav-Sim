@@ -16,6 +16,7 @@ import {
     getRestPercentage,
 } from "~/assets/utils/telemetry/helpers";
 import { anim } from "~/assets/utils/animations/anim";
+import { useVoiceNavigation } from "~/composables/VoiceNavigation";
 
 const emit = defineEmits(["goHome"]);
 
@@ -48,12 +49,11 @@ const notificationPing = ref(0);
 const {
     startTelemetry,
     stopTelemetry,
+
     gameConnected,
     truckCoords,
-    truckSpeed,
-    speedLimit,
     truckHeading,
-    hasInGameMarker,
+    truckSpeed,
     hasActiveJob,
     destinationCity,
     scale,
@@ -64,26 +64,22 @@ const {
     fuelRange,
     restStopMinutes,
     remainingTime,
+
+    activeJobType,
+    busStages,
 } = useEtsTelemetry();
 
 const { settings: desktopSettings } = useDesktopSettings();
 
 // Map Areas Data
-const { loadLocationData, findDestinationCoords, mapScaleConfig } =
+const { loadLocationData, findDestinationCoords, mapScaleConfig, yardsData } =
     useCityData();
 
 // Check Platform
 const { isElectron, isMobile, isWeb } = usePlatform();
 
 // Graph manipulation
-const {
-    loading,
-    progress,
-    adjacency,
-    nodeCoords,
-    getClosestNodes,
-    initializeGraphData,
-} = useGraphSystem();
+const { loading, progress, nodeCoords, initializeGraphData } = useGraphSystem();
 
 const { kmToUserUnits, distanceUnit } = useUnitConversion();
 
@@ -133,8 +129,11 @@ const {
     currentRouteIndex,
     waypointList,
     pinStop,
+    snapStopInWorker,
     removeWaypointAtIndex,
-} = useRouteController(map, adjacency, nodeCoords, stopNavigationMode);
+    clearAlternativeRoutes,
+    routeOptions,
+} = useRouteController(map, nodeCoords, stopNavigationMode, isNavigating);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
@@ -174,7 +173,7 @@ const {
     fuelCapacity,
     fuelRange,
     isCalculating: isCalculatingRoute,
-    graph: { adjacency, nodeCoords, getClosestNodes },
+    snapStop: snapStopInWorker,
     pinStop,
     removeStop: async (coords) => {
         if (!truckCoords.value) return;
@@ -246,12 +245,20 @@ const routeDistanceConverted = computed(() =>
     kmToUserUnits(routeDistance.value),
 );
 
-const isTruckSpawned = computed(() => {
-    return (
-        truckCoords.value &&
-        (truckCoords.value[0] !== 0 || truckCoords.value[1] !== 0)
-    );
+const isVoiceNavActive = computed(
+    () =>
+        isNavigating.value &&
+        isRouteActive.value &&
+        activeSettings.value.hasTurnNavigation,
+);
+
+useVoiceNavigation({
+    upcomingTurns: fullRouteDirections,
+    distanceToNextTurn: nextTurnDistance,
+    isActive: isVoiceNavActive,
 });
+
+const isTruckSpawned = computed(() => truckCoords.value !== null);
 
 const isMapReady = computed(
     () =>
@@ -269,8 +276,24 @@ watch(isMapReady, (ready) => {
 });
 
 const currentJobTarget = computed(() => {
-    if (!hasActiveJob.value || !destinationCity.value) return null;
+    if (!hasActiveJob.value) return null;
 
+    if (activeJobType.value === "Bus") {
+        const stages = busStages.value;
+        if (!stages || stages.length === 0) {
+            return destinationCity.value
+                ? `bus|city|${destinationCity.value}`
+                : null;
+        }
+
+        const stopIdsKey = stages.map((s) => s.destinationStopId).join(">");
+        const destinationStopTypesKey = stages
+            .map((s) => s.destinationStopType)
+            .join(">");
+        return `bus|${destinationStopTypesKey}|${stopIdsKey}`;
+    }
+
+    if (!destinationCity.value || !destinationCompany.value) return null;
     return `${destinationCity.value}|${destinationCompany.value}`;
 });
 
@@ -291,10 +314,7 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
 
     if (jobTarget === currentJobKey.value) return;
 
-    const destCoords = findDestinationCoords(
-        destinationCity.value,
-        destinationCompany.value,
-    );
+    const destCoords = findDestinationCoords();
 
     let targetRoute: [number, number][];
 
@@ -304,7 +324,7 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
     if (isRestoredJob) {
         targetRoute = savedJob.lastRoute!;
     } else {
-        targetRoute = destCoords ? [destCoords] : [];
+        targetRoute = destCoords;
     }
 
     if (targetRoute.length > 0 && truckCoords.value) {
@@ -350,24 +370,18 @@ watch([hasActiveJob, isMapReady], ([hasJob, isReady]) => {
     }
 });
 
-watch(isRouteActive, (routeActive) => {
-    if (!routeActive) {
-        clearRouteState();
-    }
-});
-
 watch(
     [
         () => activeSettings.value.arrowColor,
         () => activeSettings.value.discColor,
-        () => activeSettings.value.rimColor,
+        () => activeSettings.value.discEnabled,
         () => activeSettings.value.outerRimEnabled,
     ],
-    async ([arrowColor, discColor, rimColor]) => {
+    async ([arrowColor, discColor, discEnabled]) => {
         const newTruckImg = await generateTruckIcon(
             arrowColor,
             discColor,
-            rimColor,
+            discEnabled,
         );
         updateMarkerImage(newTruckImg.src);
     },
@@ -377,10 +391,75 @@ watch(
     () => activeSettings.value.themeColor,
     (themeColor) => {
         if (!map.value) return;
+        const color0 = blendWithBg(lightenColor(themeColor, 0.3), 0.6);
+        const color1 = blendWithBg(lightenColor(themeColor, 0), 0.6);
 
         if (map.value.getLayer("prefab-zones")) {
-            const blended = blendWithBg(lightenColor(themeColor, 0.3), 0.6);
-            map.value.setPaintProperty("prefab-zones", "fill-color", blended);
+            map.value.setPaintProperty("prefab-zones", "fill-color", [
+                "match",
+                ["get", "color"],
+                0,
+                color0,
+                1,
+                color0,
+                2,
+                color1,
+                3,
+                color0,
+                "#3d546e",
+            ]);
+        }
+
+        if (map.value.getLayer("prefab-buildings-3d")) {
+            map.value.setPaintProperty(
+                "prefab-buildings-3d",
+                "fill-extrusion-color",
+                color1,
+            );
+        }
+    },
+);
+
+const MAP_LABEL_BASE_SIZES: Record<string, number> = {
+    "village-labels": 13,
+    "city-labels": 15,
+    "capital-major-labels": 18,
+    "country-labels": 20,
+};
+
+watch(
+    () => settings.value.mapElFontScale,
+    (fontScale) => {
+        if (!map.value) return;
+
+        Object.entries(MAP_LABEL_BASE_SIZES).forEach(([layerId, baseSize]) => {
+            if (map.value?.getLayer(layerId)) {
+                map.value.setLayoutProperty(
+                    layerId,
+                    "text-size",
+                    baseSize + fontScale,
+                );
+            }
+        });
+    },
+);
+
+watch(
+    () => settings.value.showBuildings,
+    (showBuildings) => {
+        if (!map.value) return;
+        const visible = showBuildings ? "visible" : "none";
+
+        if (map.value.getLayer("footprints-3d")) {
+            map.value.setLayoutProperty("footprints-3d", "visibility", visible);
+        }
+
+        if (map.value.getLayer("prefab-buildings-3d")) {
+            map.value.setLayoutProperty(
+                "prefab-buildings-3d",
+                "visibility",
+                visible,
+            );
         }
     },
 );
@@ -422,6 +501,14 @@ watch(
                 "water-outline",
                 "line-color",
                 darkenColor(newColor, 0.4),
+            );
+        }
+
+        if (map.value.getLayer("footprints-3d")) {
+            map.value.setPaintProperty(
+                "footprints-3d",
+                "fill-extrusion-color",
+                lightenColor(newColor, 0.07),
             );
         }
     },
@@ -515,16 +602,17 @@ onMounted(async () => {
     }
 
     try {
+        const initialTruckImg = await generateTruckIcon(
+            activeSettings.value.arrowColor,
+            activeSettings.value.discColor,
+            activeSettings.value.discEnabled,
+        );
+
         const mapInstance = await initializeMap(mapEl.value);
         map.value = markRaw(mapInstance);
         if (!map.value) return;
 
-        const initialTruckImg = await generateTruckIcon(
-            activeSettings.value.arrowColor,
-            activeSettings.value.discColor,
-            activeSettings.value.rimColor,
-        );
-        map.value.on("load", async () => {
+        const handleMapLoad = async () => {
             initMarker(initialTruckImg.src, settings.value.truckMarkerSize);
             const graphData = await initializeGraphData();
             if (!graphData) return;
@@ -532,15 +620,28 @@ onMounted(async () => {
             const { nodes, graphBuffer, geometryBuffer } = graphData;
             if (!nodes || !graphBuffer || !geometryBuffer) return;
 
-            initWorkerData(nodes, graphBuffer, geometryBuffer);
+            initWorkerData(nodes, graphBuffer, geometryBuffer, yardsData.value);
 
             setupRouteLayer();
             initCameraListeners();
-        });
+
+            if (
+                truckCoords.value &&
+                (truckCoords.value[0] !== 0 || truckCoords.value[1] !== 0)
+            ) {
+                followTruck(truckCoords.value, truckHeading.value);
+            }
+        };
+
+        if (map.value.loaded()) {
+            await handleMapLoad();
+        } else {
+            map.value.on("load", handleMapLoad);
+        }
 
         map.value.on("click", async (e) => {
             const features = map.value!.queryRenderedFeatures(e.point, {
-                layers: ["destination-layer"],
+                layers: ["destination-layer", "alt-routes-line"],
             });
             if (features.length > 0) return;
 
@@ -590,10 +691,7 @@ onUnmounted(() => {
 });
 
 function resetJob() {
-    const destCoords = findDestinationCoords(
-        destinationCity.value,
-        destinationCompany.value,
-    );
+    const destCoords = findDestinationCoords();
 
     if (destCoords && isTruckSpawned.value && truckCoords.value) {
         handleRouteClick(
@@ -609,7 +707,7 @@ function resetJob() {
 }
 
 function onTelemetryUpdate() {
-    if (!truckCoords.value || !map.value) return;
+    if (!truckCoords.value || !map.value || !gameConnected.value) return;
 
     followTruck(truckCoords.value, truckHeading.value);
 
@@ -629,6 +727,7 @@ function onStartNavigation() {
     startNavigationMode(truckCoords.value, truckHeading.value);
 
     isSheetHidden.value = true;
+    clearAlternativeRoutes();
 }
 
 function onResumeNavigation() {
@@ -1029,6 +1128,8 @@ watch(
                     </div>
 
                     <SheetSlide
+                        @clear:clear-alt-routes="clearAlternativeRoutes"
+                        :route-options="routeOptions"
                         :on-stop-navigation="onCancelRoute"
                         :is-navigating="isNavigating"
                         :on-start-navigation="onStartNavigation"

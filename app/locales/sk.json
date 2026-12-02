@@ -136,6 +136,8 @@
         "estimatedTime": "Odhadovaný čas",
         "gameTime": "Herný čas",
         "guidedNavigation": "Navádzaná navigácia",
+        "mapFontScale": "Mierka písma mapy",
+        "voiceNavigation": "Hlasová navigácia",
         "realTime": "Reálny čas",
         "rimColor": "Farba okraja",
         "outerRim": "Vonkajší okraj",
@@ -157,8 +159,11 @@
         "regionalGame": "Regionálne nastavenia a hra",
         "resetToDefaults": "Obnoviť predvolené hodnoty",
         "releaseDate": "Dátum vydania",
+        "routeMode": "Režim trasy",
+        "showDisc": "Zobraziť disk",
         "route": "Trasa",
         "selectComponents": "Vybrať prvky",
+        "showBuildings": "3D budovy",
         "switchGameMaps": "Prepnúť hru a mapy",
         "system": "Systém",
         "textTheme": "Vzhľad textu",
@@ -170,6 +175,10 @@
         "turnArrows": "Šípky odbočenia",
         "typography": "Typografia",
         "units": "Jednotky"
+    },
+    "sheetSlide": {
+        "routes": "Trasy",
+        "stops": "Zastávky"
     },
     "languages": {
         "czech": "Čeština",

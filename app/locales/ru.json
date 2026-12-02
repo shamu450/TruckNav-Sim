@@ -136,6 +136,8 @@
         "estimatedTime": "Расчетное время",
         "gameTime": "Игровое",
         "guidedNavigation": "Ведение по маршруту",
+        "mapFontScale": "Масштаб шрифта карты",
+        "voiceNavigation": "Голосовая навигация",
         "realTime": "Реальное",
         "rimColor": "Цвет обода",
         "outerRim": "Внешний обод",
@@ -157,8 +159,11 @@
         "regionalGame": "Регион и игра",
         "resetToDefaults": "Сбросить по умолчанию",
         "releaseDate": "Дата выхода",
+        "routeMode": "Маршрутизация",
+        "showDisc": "Показывать диск",
         "route": "Маршрут",
         "selectComponents": "Выбрать компоненты",
+        "showBuildings": "3D-здания",
         "switchGameMaps": "Сменить игру и карты",
         "system": "Система",
         "textTheme": "Тема текста",
@@ -170,6 +175,10 @@
         "turnArrows": "Стрелки поворота",
         "typography": "Типографика",
         "units": "Единицы измерения"
+    },
+    "sheetSlide": {
+        "routes": "Маршруты",
+        "stops": "Остановки"
     },
     "languages": {
         "czech": "Чешский",
