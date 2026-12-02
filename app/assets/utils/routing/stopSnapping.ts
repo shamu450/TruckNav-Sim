@@ -73,7 +73,11 @@ export function mainRoadNetwork(
         sizes.push(size);
     }
 
-    const biggest = sizes.indexOf(Math.max(...sizes));
+    // A loop, not Math.max(...sizes): newer map data has so many separate
+    // road pieces that spreading them overflowed the call stack.
+    let biggest = 0;
+    for (let i = 1; i < sizes.length; i++)
+        if (sizes[i]! > sizes[biggest]!) biggest = i;
     const main = new Set<number>();
     for (const [n, c] of component) if (c === biggest) main.add(n);
     return main;

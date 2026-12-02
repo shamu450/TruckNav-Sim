@@ -282,6 +282,9 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
             clearRouteState();
             stopNavigationMode();
             currentJobKey.value = "";
+            // Tapping is switched off when a job route starts (no accidental
+            // reroutes); back in free roam, taps should set a route again.
+            isClickingEnabled.value = true;
         }
         return;
     }
@@ -306,7 +309,8 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
 
     if (targetRoute.length > 0 && truckCoords.value) {
         currentJobKey.value = jobTarget;
-        isClickingEnabled.value = false;
+        // Tapping stays on during jobs (owner's choice): a tap adds a stop
+        // on the way to the delivery instead of being blocked.
 
         await handleRouteClick(
             targetRoute,
@@ -548,7 +552,11 @@ onMounted(async () => {
                 scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale;
 
             const clickCoords: [number, number] = [e.lngLat.lng, e.lngLat.lat];
-            const isInsertMode = isRouteActive.value && isAddingStopMode.value;
+            // On a job, a tapped point becomes a stop on the way, never a new
+            // end point after the delivery.
+            const isInsertMode =
+                isRouteActive.value &&
+                (isAddingStopMode.value || currentJobKey.value !== "");
             isAddingStopMode.value = false;
 
             await handleRouteClick(

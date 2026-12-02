@@ -338,7 +338,10 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             const afterZoom = performance.now() - lastUserZoomAt < 500;
             dragStartCenter = null;
             if (afterZoom || userZoomPending) settleAfterZoom();
-            else if (movedPx < 30) resumeCameraLock();
+            // A tap that wiggled a few pixels: keep following if it was
+            // following. If the map had been moved away, leave it there
+            // (it used to snap back to the truck on such taps).
+            else if (movedPx < 30 && gestureStartedLocked) resumeCameraLock();
             else onUserInteractionEnd();
         });
     };
