@@ -8,7 +8,12 @@ import Pbf from "pbf";
  * route, not only in tiles the map happens to have drawn.
  */
 
-export type FacilityKind = "parking" | "fuel" | "service";
+export type FacilityKind =
+    | "parking"
+    | "fuel"
+    | "service"
+    | "toll"
+    | "border";
 
 export interface Facility {
     kind: FacilityKind;
@@ -19,6 +24,8 @@ const SPRITE_TO_KIND: Record<string, FacilityKind> = {
     parking_ico: "parking",
     gas_ico: "fuel",
     service_ico: "service",
+    toll_ico: "toll",
+    border_ico: "border",
 };
 
 /** Zoom 8 holds every parking/fuel point (checked against zoom 9). */
@@ -26,11 +33,13 @@ const POI_ZOOM = 8;
 
 let source: PMTiles | null = null;
 const tileCache = new Map<string, Promise<Facility[]>>();
+const stripCache = new Map<string, Promise<BorderRing[]>>();
 
 /** Called by the map setup with the archive behind the "all-data" source. */
 export function setFacilitySource(pmtiles: PMTiles) {
     source = pmtiles;
     tileCache.clear();
+    stripCache.clear();
 }
 
 export function hasFacilitySource() {
@@ -125,4 +134,58 @@ export async function facilitiesInBox(
         }
     }
     return result;
+}
+
+/**
+ * Country borders. The archive's "countries" layer is not country areas: it
+ * is thin strips drawn along each border (the map shades them). A route
+ * that crosses one of these strips crosses a border.
+ */
+export type BorderRing = [number, number][];
+
+async function loadStrips(x: number, y: number): Promise<BorderRing[]> {
+    if (!source) return [];
+    const tile = await source.getZxy(POI_ZOOM, x, y);
+    if (!tile) return [];
+    const vt = new VectorTile(new Pbf(new Uint8Array(tile.data)));
+    const layer = vt.layers["countries"];
+    if (!layer) return [];
+    const out: BorderRing[] = [];
+    for (let i = 0; i < layer.length; i++) {
+        const geom = layer.feature(i).toGeoJSON(x, y, POI_ZOOM).geometry;
+        const polys =
+            geom.type === "Polygon"
+                ? [geom.coordinates]
+                : geom.type === "MultiPolygon"
+                  ? geom.coordinates
+                  : [];
+        for (const poly of polys)
+            for (const ring of poly)
+                out.push(ring.map((p) => [p[0]!, p[1]!] as [number, number]));
+    }
+    return out;
+}
+
+/** Border strip outlines in a lng/lat bounding box (whole tiles). */
+export async function borderStripsInBox(
+    minLng: number,
+    minLat: number,
+    maxLng: number,
+    maxLat: number,
+): Promise<BorderRing[]> {
+    if (!source) return [];
+    const [x0, y0] = lngLatToTile(minLng, maxLat, POI_ZOOM);
+    const [x1, y1] = lngLatToTile(maxLng, minLat, POI_ZOOM);
+    const jobs: Promise<BorderRing[]>[] = [];
+    for (let x = x0; x <= x1; x++)
+        for (let y = y0; y <= y1; y++) {
+            const key = `${x}/${y}`;
+            let cached = stripCache.get(key);
+            if (!cached) {
+                cached = loadStrips(x, y).catch(() => []);
+                stripCache.set(key, cached);
+            }
+            jobs.push(cached);
+        }
+    return (await Promise.all(jobs)).flat();
 }

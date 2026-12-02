@@ -130,6 +130,22 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
 - Not yet checked: whether the `.mdm` file is deleted when the trip ends (the card only shows while
   the job destination matches a stop, so a stale file is harmless).
 
+### Toll booth and border announcements (added 2026-12-01, not yet tested in game)
+- Settings → Navigation: "Announce toll booths", "Announce borders". Both off by default, and only
+  speak when Voice Guidance is on. Map data only; no mod needed.
+- `app/assets/utils/routing/roadAlerts.ts` (pure) and `app/composables/RoadAlerts.ts` (timing).
+- Toll booths / border checkpoints: `toll_ico` (368) and `border_ico` (164) in `spritelocations`
+  (zoom 8), now kinds "toll"/"border" in `facilityPois.ts`. Matched within 40 m (tolls) / 70 m
+  (checkpoints) of the route; icons sit 1-6 m (tolls, p95) and up to 60 m (checkpoints) from the road.
+  Icons within 500 world m along the route count once (toll plazas). Said 30 s ahead (min speed 8 m/s).
+- "Entering <country>": the `countries` layer is **not** country areas; it is thin strips along each
+  border (unnamed). Route crossing a strip edge = border crossing (hits within 150 world m grouped).
+  The country of each stretch between crossings = majority of the nearest city/village every 100 m
+  (cities.json countryToken → ISO; villages.geojson has ISO `state`). Same country both sides → silent.
+  Said 8 s before the line. Test on 209 city pairs 2-8 km (world) apart in different countries:
+  160 right, 0 wrong, 49 silent (sea/ferry crossings, some Balkan borders with no strip).
+- World metres are ~1:19 of map km: all distances above are world metres.
+
 ## Facts learned (verified against data or code)
 
 - TruckNav route "km" are **map km** = world metres × 19 on open road, × 3 in cities

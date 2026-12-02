@@ -365,6 +365,7 @@ export function useCityData() {
 
     return {
         scsCitiesData,
+        villageData,
         mapScaleConfig,
         loadLocationData,
         getGameLocationName: getLocationDataFromCoords,

@@ -68,6 +68,10 @@ export interface AppSettingsState {
     voiceWarnSeconds: number;
     voiceNowSeconds: number;
     keepHeadphonesAwake: boolean;
+    /** Say "Toll booth ahead" on the route. */
+    voiceTolls: boolean;
+    /** Say "Border checkpoint ahead" / "Entering <country>" on the route. */
+    voiceBorders: boolean;
     autoRecenterSeconds: number;
     autoSleepStops: boolean;
     autoFuelStops: boolean;
@@ -128,6 +132,8 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     voiceWarnSeconds: 20,
     voiceNowSeconds: 7,
     keepHeadphonesAwake: true,
+    voiceTolls: false,
+    voiceBorders: false,
     autoRecenterSeconds: 0,
     autoSleepStops: false,
     autoFuelStops: false,

@@ -69,6 +69,17 @@ function toggleKeepAwake() {
     setKeepAwake(next && hasVoiceGuidance.value);
 }
 
+const hasVoiceTolls = computed(() => settings.value.voiceTolls === true);
+const hasVoiceBorders = computed(() => settings.value.voiceBorders === true);
+
+function toggleVoiceTolls() {
+    updateGlobal("voiceTolls", !hasVoiceTolls.value);
+}
+
+function toggleVoiceBorders() {
+    updateGlobal("voiceBorders", !hasVoiceBorders.value);
+}
+
 function toggleVoiceDebug() {
     updateGlobal("voiceDebug", !hasVoiceDebug.value);
 }
@@ -191,6 +202,40 @@ function handlePanelEnter(el: Element, done: () => void, query: string) {
                         </div>
 
                         <Switch :is-active="hasKeepAwake" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleVoiceTolls"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:coins" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.voiceTolls") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasVoiceTolls" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleVoiceBorders"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:flag" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.voiceBorders") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasVoiceBorders" />
                     </div>
 
                     <div class="small-separator"></div>

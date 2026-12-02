@@ -217,6 +217,14 @@ const { debug: voiceDebug } = useVoiceGuidance({
     speedKph: truckSpeed,
     isNavigating,
 });
+// Optional "Toll booth ahead" / "Border checkpoint ahead" / "Entering X"
+useRoadAlerts({
+    currentRoutePath,
+    currentRouteIndex,
+    truckCoords,
+    speedKph: truckSpeed,
+    isNavigating,
+});
 const { t } = useTranslations();
 
 let routeTimer: ReturnType<typeof setTimeout> | null = null;

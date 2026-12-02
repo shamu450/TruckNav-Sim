@@ -139,6 +139,8 @@
         "voiceGuidance": "Voice Guidance",
         "voiceDebug": "Voice Debug Info",
         "keepHeadphonesAwake": "Keep Headphones Awake",
+        "voiceTolls": "Announce toll booths",
+        "voiceBorders": "Announce borders",
         "autoRecenterSeconds": "Auto-recenter after (0 = never)",
         "voiceTiming": "Voice Timing (seconds before turn)",
         "voiceWarnSeconds": "Early warning",
