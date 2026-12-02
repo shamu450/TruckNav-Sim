@@ -67,6 +67,8 @@ let announced = new Set<number>();
 let lastAnnouncedKind: string | null = null;
 let lastCargoLow = false;
 let lastCheckDue = false;
+/** The first state read after start is the baseline: nothing is announced. */
+let cargoBaselineSet = false;
 
 async function baseUrl(savedIP: string | null): Promise<string> {
     const api = (window as any).electronAPI;
@@ -171,6 +173,7 @@ export function useGelexMods() {
         restAnywhere.value = null;
         multidropTrips.value = [];
         extraDriven.value = 0;
+        cargoBaselineSet = false;
     }
 
     function announce(text: string) {
@@ -238,6 +241,14 @@ export function useGelexMods() {
         watch(restAnywhere, (ra) => {
             if (!ra || !settings.value.gelexSync) return;
             const low = ra.cargoSecuring !== null && ra.cargoSecuring < CARGO_LOW_PERCENT;
+            // Only changes are news: opening the map must not repeat an old
+            // "check cargo" or a low value from before the page was loaded.
+            if (!cargoBaselineSet) {
+                cargoBaselineSet = true;
+                lastCargoLow = low;
+                lastCheckDue = ra.cargoCheckDue;
+                return;
+            }
             if (low && !lastCargoLow)
                 announce(`Cargo securing at ${Math.round(ra.cargoSecuring!)} percent`);
             else if (ra.cargoCheckDue && !lastCheckDue)

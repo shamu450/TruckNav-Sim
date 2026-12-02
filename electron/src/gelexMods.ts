@@ -412,7 +412,13 @@ export function readRestAnywhere(pluginsDir: string): RestAnywhereState | null {
             usSinceBreakMinutes: log ? log.usSinceBreakMinutes : null,
             dutyElapsedMinutes: log ? log.dutyElapsedMinutes : null,
             dutyStarted: log ? log.dutyStarted : false,
-            cargoSecuring: num(ini.cargo_securing),
+            // An empty securing scope means securing is not tracked for this
+            // load (seen on a tanker job: cargo_securing=0, scope empty), not
+            // "0 % secured". Older plugin versions have no scope key at all.
+            cargoSecuring:
+                ini.cargo_securing_scope === ""
+                    ? null
+                    : num(ini.cargo_securing),
             cargoCheckDue: ini.cargo_check_due === "1",
             job: log && !log.jobCleared ? log.job : null,
         };

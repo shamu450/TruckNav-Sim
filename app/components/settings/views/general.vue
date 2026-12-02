@@ -230,7 +230,10 @@ onMounted(async () => {
                 <p class="category-title small">{{ t("settings.system") }}</p>
 
                 <div class="items-wrapper-stacked">
+                    <!-- Discord status is set by the desktop app only; on a
+                         phone the switch did nothing and was not saved. -->
                     <div
+                        v-if="isElectron"
                         class="option setting stacked"
                         @click="updateDesktopSetting('rpcEnabled', !rpcEnabled)"
                     >
@@ -245,7 +248,7 @@ onMounted(async () => {
                         <Switch :is-active="rpcEnabled" />
                     </div>
 
-                    <div class="small-separator"></div>
+                    <div v-if="isElectron" class="small-separator"></div>
 
                     <div
                         v-if="!isElectron"
