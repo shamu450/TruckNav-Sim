@@ -197,17 +197,9 @@ onMounted(async () => {
                                         class="icon chevron"
                                     />
                                 </div>
-                            </div>
-                        </div>
 
-                        <!-- Options added in this fork, apart from the
-                             original TruckNav ones above. -->
-                        <div class="category-wrapper">
-                            <p class="category-title small">
-                                {{ t("settings.addedFeatures") }}
-                            </p>
+                                <div class="small-separator"></div>
 
-                            <div class="items-wrapper-stacked">
                                 <div
                                     v-press
                                     class="option stacked main-setting"
