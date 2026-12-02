@@ -290,8 +290,25 @@ async function getSteamPath() {
 
 const exeName = "TruckNavTelemetry.exe";
 let telemetryProcess: ChildProcess | null = null;
+let telemetryRestartTimer: ReturnType<typeof setTimeout> | null = null;
+/** Times of recent unexpected exits, to slow down restarts if it keeps dying. */
+const telemetryCrashTimes: number[] = [];
+
+/** Restart delay after the helper dies on its own: 2 s, 5 s, 10 s, 30 s, then 60 s. */
+function telemetryRestartDelayMs(): number {
+    const now = Date.now();
+    telemetryCrashTimes.push(now);
+    while (telemetryCrashTimes.length && now - telemetryCrashTimes[0]! > 10 * 60_000)
+        telemetryCrashTimes.shift();
+    const steps = [2000, 5000, 10000, 30000];
+    return steps[telemetryCrashTimes.length - 1] ?? 60000;
+}
 
 async function startTelemetryServer() {
+    if (telemetryRestartTimer) {
+        clearTimeout(telemetryRestartTimer);
+        telemetryRestartTimer = null;
+    }
     try {
         const serverPath = app.isPackaged
             ? path.join(process.resourcesPath, "bin", exeName)
@@ -317,25 +334,45 @@ async function startTelemetryServer() {
         logStream.write(`\n\n--- App Boot: ${new Date().toISOString()} ---\n`);
         logStream.write(`Path: ${serverPath}\nPackaged: ${app.isPackaged}\n\n`);
 
-        telemetryProcess = spawn(serverPath, [], {
+        const proc = spawn(serverPath, [], {
             cwd: serverDir,
             windowsHide: true,
         });
+        telemetryProcess = proc;
 
-        telemetryProcess.stdout?.pipe(logStream);
-        telemetryProcess.stderr?.pipe(logStream);
+        // end: false so the stream stays open to record the exit below
+        // (piping used to close it first, so exits were never logged).
+        proc.stdout?.pipe(logStream, { end: false });
+        proc.stderr?.pipe(logStream, { end: false });
 
-        telemetryProcess.on("error", (err: any) => {
+        proc.on("error", (err: any) => {
             logStream.write(
                 `[FATAL ERROR]: Failed to start process: ${err.message}\n`,
             );
         });
 
-        telemetryProcess.on("close", (code: number) => {
+        proc.on("close", (code: number | null, signal: string | null) => {
             logStream.write(
-                `[INFO]: Server process exited with code ${code}\n`,
+                `[INFO] ${new Date().toISOString()}: Server process exited with code ${code}` +
+                    (signal ? ` (signal ${signal})` : "") +
+                    "\n",
             );
+            // Stopped on purpose (app quitting, or replaced by a new start).
+            if (telemetryProcess !== proc || (app as any).isQuitting) {
+                logStream.end();
+                return;
+            }
             telemetryProcess = null;
+            // It died on its own: the map would stay "Game Offline". Restart it.
+            const delay = telemetryRestartDelayMs();
+            logStream.write(
+                `[INFO]: Unexpected exit; restarting in ${delay / 1000} s\n`,
+            );
+            logStream.end();
+            telemetryRestartTimer = setTimeout(() => {
+                telemetryRestartTimer = null;
+                if (!(app as any).isQuitting) startTelemetryServer();
+            }, delay);
         });
     } catch (globalError) {
         console.error("Failed to start telemetry server:", globalError);
@@ -344,6 +381,11 @@ async function startTelemetryServer() {
 
 const killTelemetry = () => {
     console.log("[Telemetry] Cleaning up background processes...");
+
+    if (telemetryRestartTimer) {
+        clearTimeout(telemetryRestartTimer);
+        telemetryRestartTimer = null;
+    }
 
     if (telemetryProcess) {
         try {

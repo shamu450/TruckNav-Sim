@@ -181,3 +181,9 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
   Read both manuals first to see what each exposes (files, telemetry, config), then design as an
   opt-in setting that does nothing when the mod is absent. Likely ideas to evaluate: with Rest
   Anywhere, sleep stops need no parking area; with Multidrop, route through each drop.
+
+## Telemetry helper auto-restart (2026-12-01)
+- TruckNavTelemetry.exe (prebuilt, upstream) died silently mid-drive; the map stayed "Game Offline".
+  `electron/src/index.ts` now restarts it after an unexpected exit (2/5/10/30 s, then 60 s) and logs
+  the exit code to `%APPDATA%\TruckNav\telemetry-crash-log.txt`. Cause of the exit still unknown:
+  check that log next time it happens.
