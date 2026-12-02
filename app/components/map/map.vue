@@ -217,6 +217,14 @@ const { debug: voiceDebug } = useVoiceGuidance({
     speedKph: truckSpeed,
     isNavigating,
 });
+// Rest Anywhere delivery windows: arrival estimate, card and warnings.
+useDeliveryWindow().start({
+    routeStatsCache,
+    currentRoutePath,
+    currentRouteIndex,
+    isRouteActive,
+});
+
 // Optional "Toll booth ahead" / "Border checkpoint ahead" / "Entering X"
 useRoadAlerts({
     currentRoutePath,
@@ -1053,6 +1061,7 @@ watch(
                                 class="hud-panel-group"
                             >
                                 <DriveJobCard variant="drive-view" />
+                                <DeliveryWindowCard variant="drive-view" />
                                 <MultidropCard variant="drive-view" />
                             </div>
 

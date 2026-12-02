@@ -147,6 +147,20 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
   160 right, 0 wrong, 49 silent (sea/ferry crossings, some Balkan borders with no strip).
 - World metres are ~1:19 of map km: all distances above are world metres.
 
+### Delivery opening hours (Rest Anywhere delivery windows), added 2026-12-02, not yet tested in game
+- Rest Anywhere's `rest_anywhere.ini` `[delivery_windows]` (default 05:00-22:00, per-company exceptions) is
+  resolved per job by the plugin and logged on the job line (`window 05:00-22:00`); per-company hours
+  therefore need nothing extra here. `consigneeId` is now parsed too (to match telemetry's destination
+  company; older desktop apps fall back to the company name).
+- `app/assets/utils/mods/deliveryWindow.ts` (pure, tested: overnight and 24 h windows, boundaries),
+  `app/composables/DeliveryWindow.ts`, `DeliveryWindowCard.vue` (destination panel).
+- Arrival = now (game minutes) + route game hours left + required breaks / daily rests on the way
+  (`plannedStops`; a stop due within 5 min of arrival is assumed taken after delivering).
+- Voice (with Voice Guidance on): "You will arrive at 23:10, after Huilant closes at 22:00. It opens again
+  at 05:00." / "... before Huilant opens at 05:00." and, if it later fits, "You will now arrive at …, while
+  … is open". Changes within 10 min of a boundary are not announced. Card also flags arrival after deadline.
+- Not done yet (step 2): placing the daily rest / a waiting stop so arrival lands inside the window.
+
 ## Facts learned (verified against data or code)
 
 - TruckNav route "km" are **map km** = world metres × 19 on open road, × 3 in cities

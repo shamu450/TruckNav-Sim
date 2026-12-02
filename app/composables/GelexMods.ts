@@ -26,6 +26,8 @@ import {
 export interface RestAnywhereJob {
     destination: string;
     consignee: string;
+    /** Missing from older desktop apps. */
+    consigneeId?: string | null;
     deadline: number | null;
     plannedKm: number | null;
     income: number | null;

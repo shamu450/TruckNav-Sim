@@ -23,6 +23,8 @@ export type GelexGame = "ets2" | "ats";
 export interface RestAnywhereJob {
     destination: string;
     consignee: string;
+    /** Company id, e.g. "lisette_log" (same as telemetry's destination company). */
+    consigneeId: string | null;
     /** Absolute game minutes. */
     deadline: number | null;
     plannedKm: number | null;
@@ -179,7 +181,7 @@ export function parseRestAnywhereLog(text: string): {
         // job: destination 'Paris', consignee 'Tradeaux' (tradeaux), deadline 102528,
         //      planned 95 km, income 2529 (26.62/km), window 05:00-22:00
         const dest = /destination '([^']*)'/.exec(jobLine);
-        const cons = /consignee '([^']*)'/.exec(jobLine);
+        const cons = /consignee '([^']*)'(?: \(([^)]+)\))?/.exec(jobLine);
         const dl = /deadline (-?\d+)/.exec(jobLine);
         const km = /planned (\d+(?:\.\d+)?) km/.exec(jobLine);
         const inc = /income (-?\d+)/.exec(jobLine);
@@ -187,6 +189,7 @@ export function parseRestAnywhereLog(text: string): {
         job = {
             destination: dest ? dest[1]! : "",
             consignee: cons ? cons[1]! : "",
+            consigneeId: cons?.[2] ?? null,
             deadline: dl ? Number(dl[1]) : null,
             plannedKm: km ? Number(km[1]) : null,
             income: inc ? Number(inc[1]) : null,
