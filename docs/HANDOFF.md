@@ -40,7 +40,8 @@ NSIS from GitHub (status 618); a re-run passed. Not a code problem.
   No "now" (owner asked). Destination: "In 200 metres, you will reach your destination",
   then "Your destination is just ahead" (or at 80 m when arriving slowly).
 - Chime (generated WAV, `<audio>`) plays 0.5 s before speech to wake Bluetooth headphones.
-  Keep Headphones Awake loops a ~-55 dB noise WAV so the link never sleeps.
+  Keep Headphones Awake loops a quiet 30 Hz hum (~-48 dB; was -55 dB white noise, heard as a hiss)
+  so the link never sleeps.
 - Notices ("Fuel stop added") queue; turn instructions interrupt and the cut notice repeats after.
 
 ### Route instruction fixes (in the route worker)

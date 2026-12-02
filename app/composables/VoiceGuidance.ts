@@ -90,10 +90,18 @@ function chimeSamples(rate: number): Float32Array {
     return out;
 }
 
-/** Faint noise (~ -55 dB): keeps the Bluetooth link busy, not audible. */
+/**
+ * Keeps the Bluetooth link busy so the headphones never sleep. A very low
+ * 30 Hz hum (~ -48 dB): the ear is far less sensitive that low, and small
+ * speakers and headphones barely reproduce it. (White noise at -55 dB was
+ * used before; it was heard as a hiss.) 2 s holds exactly 60 cycles, so the
+ * loop has no click.
+ */
+const KEEP_AWAKE_HZ = 30;
 function keepAwakeSamples(rate: number): Float32Array {
     const out = new Float32Array(rate * 2);
-    for (let i = 0; i < out.length; i++) out[i] = (Math.random() * 2 - 1) * 0.0018;
+    for (let i = 0; i < out.length; i++)
+        out[i] = 0.004 * Math.sin((2 * Math.PI * KEEP_AWAKE_HZ * i) / rate);
     return out;
 }
 
