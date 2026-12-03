@@ -14,6 +14,10 @@ import {
     convertGeoToAts,
     convertGeoToEts2,
 } from "~/assets/utils/map/converters";
+import {
+    stepStopVisit,
+    type StopVisit,
+} from "~/assets/utils/routing/stopVisit";
 import type { settingsView } from "~/types";
 import {
     getPercentage,
@@ -54,6 +58,7 @@ const {
     stopTelemetry,
 
     gameConnected,
+    gamePaused,
     truckCoords,
     truckHeading,
     truckSpeed,
@@ -150,29 +155,15 @@ const isClickingEnabled = computed({
 const { driverHours, start: startGelexMods } = useGelexMods();
 startGelexMods();
 
-/**
- * A stop on the way (sleep, fuel, break, a tapped stop) comes off the route
- * once it has been used, so carrying on doesn't send the truck back to it.
- * Just passing near it (a toll booth beside it, the highway going by)
- * doesn't count. Used means, while near it: the tank went up (fuelled), the
- * rest timer reset (slept), Rest Anywhere's time to the next stop went up
- * (break or rest taken), or the truck stood still there for 90 s.
- */
-const STOP_NEAR_METRES = 250;
-const STOP_PARKED_MS = 90_000;
-let stopVisit: {
-    key: string;
-    fuel: number;
-    rest: number;
-    due: number | null;
-    stillSince: number | null;
-} | null = null;
+// Stops on the way come off the route once used (see stopVisit.ts).
+let stopVisit: StopVisit | null = null;
 let droppingStop = false;
 const stopVisitTimer = setInterval(() => {
     const list = waypointList.value;
     const pos = truckCoords.value;
     if (droppingStop || isCalculatingRoute.value) return;
-    if (list.length < 2 || !pos) {
+    // Bus routes are a chain of bus stops the app handles itself.
+    if (list.length < 2 || !pos || activeJobType.value === "Bus") {
         stopVisit = null;
         return;
     }
@@ -181,34 +172,19 @@ const stopVisitTimer = setInterval(() => {
         settings.value.selectedGame === "ats" ? convertGeoToAts : convertGeoToEts2;
     const [tx, tz] = toWorld(pos[0], pos[1]);
     const [sx, sz] = toWorld(stop[0], stop[1]);
-    const key = `${stop[0]},${stop[1]}`;
-    if (Math.hypot(sx - tx, sz - tz) > STOP_NEAR_METRES) {
-        stopVisit = null;
-        return;
-    }
-    const now = Date.now();
-    if (!stopVisit || stopVisit.key !== key) {
-        stopVisit = {
-            key,
-            fuel: fuel.value,
-            rest: restStopMinutes.value,
-            due: driverHours.value?.dueInMinutes ?? null,
-            stillSince: null,
-        };
-    }
-    const v = stopVisit;
-    if (Math.abs(truckSpeed.value) < 2) v.stillSince ??= now;
-    else v.stillSince = null;
+    const step = stepStopVisit(stopVisit, {
+        key: `${stop[0]},${stop[1]}`,
+        metres: Math.hypot(sx - tx, sz - tz),
+        speedKph: truckSpeed.value,
+        fuel: fuel.value,
+        restMinutes: restStopMinutes.value,
+        dueMinutes: driverHours.value?.dueInMinutes ?? null,
+        paused: gamePaused.value,
+        now: Date.now(),
+    });
+    stopVisit = step.visit;
+    if (!step.used) return;
 
-    const due = driverHours.value?.dueInMinutes;
-    const used =
-        fuel.value > v.fuel + 20 ||
-        restStopMinutes.value > v.rest + 60 ||
-        (v.due !== null && due !== undefined && due > v.due + 30) ||
-        (v.stillSince !== null && now - v.stillSince >= STOP_PARKED_MS);
-    if (!used) return;
-
-    stopVisit = null;
     droppingStop = true;
     void removeWaypointAtIndex(
         0,
@@ -763,7 +739,7 @@ onMounted(async () => {
             });
             if (features.length > 0) return;
 
-            if (!isClickingEnabled.value) return;
+            if (!isClickingEnabled.value && !isAddingStopMode.value) return;
             if (!gameConnected.value) return;
             if (!truckCoords.value) return;
 
@@ -862,26 +838,15 @@ function toggleEnableClicking() {
     notificationPing.value++;
 }
 
-// "Add stop" needs tapping for the one tap that places the stop; afterwards
-// tapping goes back to how the driver had it (it used to stay on).
-let tappingBeforeAddStop: boolean | null = null;
-
+// "Add stop" lets the one tap that places the stop through even with
+// tapping off. It never changes the tapping switch: only the driver does
+// (it used to switch tapping on and leave it on).
 function endAddStopMode() {
-    if (!isAddingStopMode.value) return;
     isAddingStopMode.value = false;
-    if (tappingBeforeAddStop !== null)
-        isClickingEnabled.value = tappingBeforeAddStop;
-    tappingBeforeAddStop = null;
 }
 
 const toggleAddStopClicked = () => {
-    if (isAddingStopMode.value) {
-        endAddStopMode();
-        return;
-    }
-    isAddingStopMode.value = true;
-    tappingBeforeAddStop = isClickingEnabled.value;
-    isClickingEnabled.value = true;
+    isAddingStopMode.value = !isAddingStopMode.value;
 };
 
 const onToggleFullscreen = async () => {

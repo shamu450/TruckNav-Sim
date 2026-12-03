@@ -46,6 +46,7 @@ const gameState = reactive<GameState>({
     gameTime: "",
     gameMinutes: 0,
     gameConnected: false,
+    gamePaused: false,
     hasInGameMarker: false,
     scale: 0,
 });
@@ -193,6 +194,7 @@ export function useEtsTelemetry() {
             gameTime: gameTime,
             gameMinutes: gameMinutes,
             gameConnected: gameConnected,
+            gamePaused: data.paused === true,
             hasInGameMarker: hasInGameMarker,
             scale: scale,
         });
@@ -335,6 +337,7 @@ export function useEtsTelemetry() {
 
         Object.assign(gameState, {
             gameConnected: false,
+            gamePaused: false,
             hasInGameMarker: false,
             gameTime: "",
             gameMinutes: 0,

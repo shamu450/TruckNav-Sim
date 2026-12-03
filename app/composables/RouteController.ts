@@ -1057,6 +1057,9 @@ export const useRouteController = (
             });
 
             map.value.on("click", "destination-layer", async (e) => {
+                // With tapping switched off, a stray touch on a stop marker
+                // must not delete the stop.
+                if (settings.value.mapTapping === false) return;
                 const { truckCoords, truckHeading, averageSpeed, scale } =
                     useEtsTelemetry();
                 if (!truckCoords.value) return;

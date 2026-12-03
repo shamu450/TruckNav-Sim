@@ -33,6 +33,10 @@ let currentUtterance: SpeechSynthesisUtterance | null = null;
 let currentNotice: string | null = null;
 /** Informational lines waiting for the voice to be free. */
 const noticeQueue: string[] = [];
+/** When the current line was handed to the speech engine. */
+let currentStartedAt = 0;
+/** No spoken line takes this long; past it, a missing "finished" is lost. */
+const STUCK_AFTER_MS = 15_000;
 /** When each queued line was first queued; stale ones are dropped. */
 const queuedAt = new Map<string, number>();
 /** A toll warning or arrival time a minute late is wrong, not helpful. */
@@ -244,6 +248,7 @@ export function speak(text: string, onStarted?: (delayMs: number) => void) {
             if (next) startNotice(next);
         };
         currentUtterance = utterance;
+        currentStartedAt = performance.now();
         synth.speak(utterance);
     }, SPEECH_LEAD_MS);
 }
@@ -258,7 +263,15 @@ export function speakNotice(text: string) {
     // Some phone speech engines never report that a line finished; then
     // everything after it waited in the queue and came out in a burst at
     // the next direction. Nothing is actually playing: the voice is free.
-    if (currentUtterance && !pendingSpeech && !synth.speaking && !synth.pending) {
+    // Only trusted once the line has had far longer than any line needs, so
+    // a browser misreporting "not speaking" can't cut a direction short.
+    if (
+        currentUtterance &&
+        !pendingSpeech &&
+        !synth.speaking &&
+        !synth.pending &&
+        performance.now() - currentStartedAt > STUCK_AFTER_MS
+    ) {
         currentUtterance = null;
         currentNotice = null;
     }

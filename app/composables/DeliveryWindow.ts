@@ -169,14 +169,18 @@ export function useDeliveryWindow() {
             if (!w.estimate || !w.check) return;
             const jobKey = key.slice(0, key.lastIndexOf("|"));
             const sameJob = lastAnnounced?.startsWith(`${jobKey}|`) ?? false;
-            lastAnnouncedAt = Date.now();
+            // Only something actually said starts the gap; a silent "on
+            // time" must not hold back a real "you'll be late".
             if (w.check.open) {
                 // Only worth saying if we warned about this job before.
-                if (sameJob)
+                if (sameJob) {
+                    lastAnnouncedAt = Date.now();
                     speakNotice(
                         `You will now arrive at ${clockText(w.estimate.arrival)}, while ${w.company} is open.`,
                     );
+                }
             } else {
+                lastAnnouncedAt = Date.now();
                 const text = windowWarning(
                     w.company,
                     w.estimate.arrival,
