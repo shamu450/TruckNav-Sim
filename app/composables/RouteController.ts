@@ -1185,48 +1185,6 @@ export const useRouteController = (
     const lastRecalcTime = ref(0);
 
     /**
-     * A stop on the way (sleep, fuel, a tapped stop) is done once the truck
-     * gets near it; drop it so the route doesn't send the driver back to it
-     * after the break. A stop only counts once the truck has been well away
-     * from it, so one added right beside the truck isn't dropped at once.
-     */
-    const STOP_REACHED_METRES = 200;
-    const STOP_ARM_METRES = 500;
-    const armedStops = new Set<string>();
-    let droppingStop = false;
-    function checkStopReached(
-        truckCoords: [number, number],
-        truckHeading: number,
-        sdkScale: number,
-        avgSpeed: number,
-    ): boolean {
-        if (droppingStop || isCalculating.value) return false;
-        if (waypointList.value.length < 2) return false; // last = destination
-        const stop = waypointList.value[0]!;
-        const toWorld =
-            settings.value.selectedGame === "ats"
-                ? (p: [number, number]) => convertGeoToAts(p[0], p[1])
-                : (p: [number, number]) => convertGeoToEts2(p[0], p[1]);
-        const [tx, tz] = toWorld(truckCoords);
-        const [sx, sz] = toWorld(stop);
-        const metres = Math.hypot(sx - tx, sz - tz);
-        const key = `${stop[0]},${stop[1]}`;
-        if (metres > STOP_ARM_METRES) armedStops.add(key);
-        if (metres > STOP_REACHED_METRES || !armedStops.has(key)) return false;
-
-        armedStops.delete(key);
-        droppingStop = true;
-        void removeWaypointAtIndex(
-            0,
-            truckCoords,
-            truckHeading,
-            sdkScale,
-            avgSpeed,
-        ).finally(() => (droppingStop = false));
-        return true;
-    }
-
-    /**
      * Calculates the truck's live map position on the route, updates navigation stats
      * (remaining distance, ETA, next turn countdown), and triggers route recalculation if
      * the truck goes off the route.
@@ -1275,9 +1233,6 @@ export const useRouteController = (
         }
 
         currentRouteIndex.value = bestIndex;
-
-        if (checkStopReached(truckCoords, truckHeading, sdkScale, avgSpeed))
-            return;
 
         let activeThreshold = DEVIATION_THRESHOLD_SQ;
 

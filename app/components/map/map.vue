@@ -10,6 +10,10 @@ import {
     lightenColor,
 } from "~/assets/utils/shared/colors";
 import { generateTruckIcon } from "~/assets/utils/map/markers";
+import {
+    convertGeoToAts,
+    convertGeoToEts2,
+} from "~/assets/utils/map/converters";
 import type { settingsView } from "~/types";
 import {
     getPercentage,
@@ -145,6 +149,76 @@ const isClickingEnabled = computed({
 // Optional Gelex Rest Anywhere sync (off unless enabled in settings)
 const { driverHours, start: startGelexMods } = useGelexMods();
 startGelexMods();
+
+/**
+ * A stop on the way (sleep, fuel, break, a tapped stop) comes off the route
+ * once it has been used, so carrying on doesn't send the truck back to it.
+ * Just passing near it (a toll booth beside it, the highway going by)
+ * doesn't count. Used means, while near it: the tank went up (fuelled), the
+ * rest timer reset (slept), Rest Anywhere's time to the next stop went up
+ * (break or rest taken), or the truck stood still there for 90 s.
+ */
+const STOP_NEAR_METRES = 250;
+const STOP_PARKED_MS = 90_000;
+let stopVisit: {
+    key: string;
+    fuel: number;
+    rest: number;
+    due: number | null;
+    stillSince: number | null;
+} | null = null;
+let droppingStop = false;
+const stopVisitTimer = setInterval(() => {
+    const list = waypointList.value;
+    const pos = truckCoords.value;
+    if (droppingStop || isCalculatingRoute.value) return;
+    if (list.length < 2 || !pos) {
+        stopVisit = null;
+        return;
+    }
+    const stop = list[0]!;
+    const toWorld =
+        settings.value.selectedGame === "ats" ? convertGeoToAts : convertGeoToEts2;
+    const [tx, tz] = toWorld(pos[0], pos[1]);
+    const [sx, sz] = toWorld(stop[0], stop[1]);
+    const key = `${stop[0]},${stop[1]}`;
+    if (Math.hypot(sx - tx, sz - tz) > STOP_NEAR_METRES) {
+        stopVisit = null;
+        return;
+    }
+    const now = Date.now();
+    if (!stopVisit || stopVisit.key !== key) {
+        stopVisit = {
+            key,
+            fuel: fuel.value,
+            rest: restStopMinutes.value,
+            due: driverHours.value?.dueInMinutes ?? null,
+            stillSince: null,
+        };
+    }
+    const v = stopVisit;
+    if (Math.abs(truckSpeed.value) < 2) v.stillSince ??= now;
+    else v.stillSince = null;
+
+    const due = driverHours.value?.dueInMinutes;
+    const used =
+        fuel.value > v.fuel + 20 ||
+        restStopMinutes.value > v.rest + 60 ||
+        (v.due !== null && due !== undefined && due > v.due + 30) ||
+        (v.stillSince !== null && now - v.stillSince >= STOP_PARKED_MS);
+    if (!used) return;
+
+    stopVisit = null;
+    droppingStop = true;
+    void removeWaypointAtIndex(
+        0,
+        pos,
+        truckHeading.value,
+        scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+        averageSpeed.value,
+    ).finally(() => (droppingStop = false));
+}, 2000);
+onBeforeUnmount(() => clearInterval(stopVisitTimer));
 
 // Spoken turn-by-turn directions (browser text-to-speech)
 // Sleep and fuel stops (button + optional automatic on new jobs)
