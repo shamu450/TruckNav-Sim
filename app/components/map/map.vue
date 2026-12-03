@@ -776,7 +776,7 @@ onMounted(async () => {
             const isInsertMode =
                 isRouteActive.value &&
                 (isAddingStopMode.value || currentJobKey.value !== "");
-            isAddingStopMode.value = false;
+            endAddStopMode();
 
             await handleRouteClick(
                 clickCoords,
@@ -862,12 +862,26 @@ function toggleEnableClicking() {
     notificationPing.value++;
 }
 
-const toggleAddStopClicked = () => {
-    isAddingStopMode.value = !isAddingStopMode.value;
+// "Add stop" needs tapping for the one tap that places the stop; afterwards
+// tapping goes back to how the driver had it (it used to stay on).
+let tappingBeforeAddStop: boolean | null = null;
 
+function endAddStopMode() {
+    if (!isAddingStopMode.value) return;
+    isAddingStopMode.value = false;
+    if (tappingBeforeAddStop !== null)
+        isClickingEnabled.value = tappingBeforeAddStop;
+    tappingBeforeAddStop = null;
+}
+
+const toggleAddStopClicked = () => {
     if (isAddingStopMode.value) {
-        isClickingEnabled.value = true;
+        endAddStopMode();
+        return;
     }
+    isAddingStopMode.value = true;
+    tappingBeforeAddStop = isClickingEnabled.value;
+    isClickingEnabled.value = true;
 };
 
 const onToggleFullscreen = async () => {
