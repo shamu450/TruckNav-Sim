@@ -211,6 +211,48 @@ const {
     routeFound,
 });
 
+// Truck inside a company yard (parking up, loading): directions wait.
+const isInCompanyYard = ref(false);
+let lastYardCheck = 0;
+function pointInRing([x, y]: [number, number], ring: [number, number][]) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i]!;
+        const [xj, yj] = ring[j]!;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+            inside = !inside;
+    }
+    return inside;
+}
+const yardBoxes = computed(() =>
+    yardsData.value.map((ring) => {
+        let minX = Infinity,
+            maxX = -Infinity,
+            minY = Infinity,
+            maxY = -Infinity;
+        for (const [x, y] of ring) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+        return { ring, minX, maxX, minY, maxY };
+    }),
+);
+watch(truckCoords, (pos) => {
+    const now = Date.now();
+    if (!pos || now - lastYardCheck < 1500) return;
+    lastYardCheck = now;
+    isInCompanyYard.value = yardBoxes.value.some(
+        (b) =>
+            pos[0] >= b.minX &&
+            pos[0] <= b.maxX &&
+            pos[1] >= b.minY &&
+            pos[1] <= b.maxY &&
+            pointInRing(pos, b.ring),
+    );
+});
+
 const { debug: voiceDebug } = useVoiceGuidance({
     directions: fullRouteDirections,
     kmToTurn: nextTurnDistance,
@@ -219,6 +261,7 @@ const { debug: voiceDebug } = useVoiceGuidance({
     measuredTurnId: nextTurnMeasuredId,
     speedKph: truckSpeed,
     isNavigating,
+    isHeld: isInCompanyYard,
 });
 // Rest Anywhere delivery windows: arrival estimate, card and warnings.
 useDeliveryWindow().start({

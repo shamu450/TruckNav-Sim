@@ -269,6 +269,8 @@ export const useVoiceGuidance = (opts: {
     measuredTurnId: Ref<number | null>;
     speedKph: Ref<number>;
     isNavigating: Ref<boolean>;
+    /** True while directions should wait (truck inside a company yard). */
+    isHeld?: Ref<boolean>;
 }) => {
     const { settings, activeSettings } = useSettings();
 
@@ -317,6 +319,7 @@ export const useVoiceGuidance = (opts: {
             opts.speedKph,
             opts.isNavigating,
             enabled,
+            () => opts.isHeld?.value,
         ],
         () => {
             if (!opts.isNavigating.value) {
@@ -324,6 +327,12 @@ export const useVoiceGuidance = (opts: {
                 return;
             }
             if (!enabled.value) return;
+            // Parking up and loading inside a company yard: no directions
+            // until the truck drives out.
+            if (opts.isHeld?.value) {
+                debug.next = "quiet: in a company yard";
+                return;
+            }
 
             const step = opts.directions.value[1];
             // Steps without a known position on the route (e.g. the final
