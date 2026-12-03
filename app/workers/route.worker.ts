@@ -1,5 +1,6 @@
 import RBush from "rbush";
 import {
+    countMissingRoundaboutArms,
     executeMultiRoute,
     finalizeAndSendRouteResult,
     findBestStartConfiguration,
@@ -129,6 +130,8 @@ self.onmessage = async (e: MessageEvent) => {
                     uniqueNodes.set(v, { id: v, lng, lat });
                 }
             }
+
+            countMissingRoundaboutArms(adjacency);
 
             const items: NodeIndexItem[] = [];
             for (const node of uniqueNodes.values()) {

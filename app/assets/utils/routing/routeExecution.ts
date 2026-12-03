@@ -533,6 +533,59 @@ export function executeMultiRoute(
  * first roundabout edge, which is the one the directions list reads.
  * Checked on the ETS2 v2 graph (roundabout near -51720, 34150).
  */
+/**
+ * One-piece roundabouts: an arm trucks can't use is left out of the graph,
+ * so its exit wasn't counted ("1st exit" where the game and the signs say
+ * 2nd). The arms sit evenly round the ring, so the distance each exit is
+ * short of the full loop (U-turn) shows its true position. Rewrites the
+ * stored exit numbers in place. Rings with uneven spacing or no U-turn edge
+ * are left as they are.
+ */
+export function countMissingRoundaboutArms(
+    adjacency: Map<number, RoadEdge[]>,
+) {
+    const byPrefab = new Map<number, Map<number, RoadEdge[]>>();
+    for (const [u, edges] of adjacency) {
+        for (const e of edges) {
+            if (e.maneuverType !== 3 || !(e.exitNumber > 0)) continue;
+            const pf = e.vPrefabId ?? 0;
+            if (!byPrefab.has(pf)) byPrefab.set(pf, new Map());
+            const entries = byPrefab.get(pf)!;
+            if (!entries.has(u)) entries.set(u, []);
+            entries.get(u)!.push(e);
+        }
+    }
+
+    for (const entries of byPrefab.values()) {
+        // Metres each exit is short of the full loop, per entry.
+        const back: { e: RoadEdge; d: number }[] = [];
+        let complete = true;
+        for (const [u, list] of entries) {
+            const loop = list.find((e) => e.to === u);
+            if (!loop) {
+                complete = false;
+                break;
+            }
+            for (const e of list)
+                if (e !== loop) back.push({ e, d: loop.weight - e.weight });
+        }
+        if (!complete || !back.length) continue;
+
+        const spacing = Math.min(...back.map((b) => b.d));
+        if (!(spacing > 5)) continue;
+        const steps = back.map((b) => b.d / spacing);
+        if (steps.some((m) => Math.abs(m - Math.round(m)) > 0.2)) continue;
+
+        const arms = Math.max(...steps.map(Math.round)) + 1;
+        if (arms <= entries.size) continue; // nothing missing
+
+        for (const [u, list] of entries)
+            for (const e of list) if (e.to === u) e.exitNumber = arms;
+        for (const b of back)
+            b.e.exitNumber = arms - Math.round(b.d / spacing);
+    }
+}
+
 export function fixPieceRoundaboutExits(
     nodeSequence: number[],
     sequenceManeuvers: Int8Array,
