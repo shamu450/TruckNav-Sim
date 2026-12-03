@@ -2,6 +2,7 @@ import type { Ref, ShallowRef } from "vue";
 import {
     borderStripsInBox,
     facilitiesInBox,
+    facilitySourceVersion,
 } from "~/assets/utils/map/facilityPois";
 import { convertGeoToAts, convertGeoToEts2 } from "~/assets/utils/map/converters";
 import {
@@ -120,7 +121,14 @@ export const useRoadAlerts = (opts: {
     }
 
     watch(
-        [opts.currentRoutePath, wantsTolls, wantsBorders, scsCitiesData],
+        [
+            opts.currentRoutePath,
+            wantsTolls,
+            wantsBorders,
+            scsCitiesData,
+            // A route restored at start-up can come before the map data.
+            facilitySourceVersion,
+        ],
         () => void rebuild(),
         { immediate: true },
     );

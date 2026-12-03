@@ -1,3 +1,4 @@
+import { ref } from "vue";
 import type { PMTiles } from "pmtiles";
 import { VectorTile } from "@mapbox/vector-tile";
 import Pbf from "pbf";
@@ -49,7 +50,14 @@ export function setFacilitySource(pmtiles: PMTiles) {
     source = pmtiles;
     tileCache.clear();
     stripCache.clear();
+    facilitySourceVersion.value++;
 }
+
+/**
+ * Bumped when the archive becomes available, so lists built before it
+ * loaded (a job route restored at start-up) can be rebuilt.
+ */
+export const facilitySourceVersion = ref(0);
 
 export function hasFacilitySource() {
     return source !== null;

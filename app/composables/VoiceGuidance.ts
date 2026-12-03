@@ -33,6 +33,21 @@ let currentUtterance: SpeechSynthesisUtterance | null = null;
 let currentNotice: string | null = null;
 /** Informational lines waiting for the voice to be free. */
 const noticeQueue: string[] = [];
+/** When each queued line was first queued; stale ones are dropped. */
+const queuedAt = new Map<string, number>();
+/** A toll warning or arrival time a minute late is wrong, not helpful. */
+const NOTICE_MAX_AGE_MS = 60_000;
+
+function nextFreshNotice(): string | undefined {
+    const now = Date.now();
+    let next: string | undefined;
+    while ((next = noticeQueue.shift()) !== undefined) {
+        const at = queuedAt.get(next) ?? now;
+        queuedAt.delete(next);
+        if (now - at <= NOTICE_MAX_AGE_MS) return next;
+    }
+    return undefined;
+}
 
 /** Last known audio state, shown in the voice debug readout. */
 export const audioStatus = reactive({
@@ -196,7 +211,10 @@ export function speak(text: string, onStarted?: (delayMs: number) => void) {
     if (pendingSpeech) clearTimeout(pendingSpeech);
     pendingSpeech = null;
     // A notice being cut off by a direction is said again afterwards.
-    if (currentNotice && currentNotice !== text) noticeQueue.unshift(currentNotice);
+    if (currentNotice && currentNotice !== text && !queuedAt.has(currentNotice)) {
+        noticeQueue.unshift(currentNotice);
+        queuedAt.set(currentNotice, Date.now());
+    }
     currentNotice = null;
     // Forget the line being cut off first, so its end event (which some
     // browsers fire right away on cancel) doesn't start a queued notice.
@@ -222,7 +240,7 @@ export function speak(text: string, onStarted?: (delayMs: number) => void) {
             if (utterance !== currentUtterance || pendingSpeech) return;
             currentUtterance = null;
             currentNotice = null;
-            const next = noticeQueue.shift();
+            const next = nextFreshNotice();
             if (next) startNotice(next);
         };
         currentUtterance = utterance;
@@ -237,8 +255,18 @@ export function speak(text: string, onStarted?: (delayMs: number) => void) {
 export function speakNotice(text: string) {
     if (!speechAvailable()) return;
     const synth = window.speechSynthesis;
+    // Some phone speech engines never report that a line finished; then
+    // everything after it waited in the queue and came out in a burst at
+    // the next direction. Nothing is actually playing: the voice is free.
+    if (currentUtterance && !pendingSpeech && !synth.speaking && !synth.pending) {
+        currentUtterance = null;
+        currentNotice = null;
+    }
     if (pendingSpeech || currentUtterance || synth.speaking || synth.pending) {
-        noticeQueue.push(text);
+        if (!queuedAt.has(text)) {
+            noticeQueue.push(text);
+            queuedAt.set(text, Date.now());
+        }
         return;
     }
     startNotice(text);
@@ -253,6 +281,7 @@ export function stopSpeaking() {
     if (pendingSpeech) clearTimeout(pendingSpeech);
     pendingSpeech = null;
     noticeQueue.length = 0;
+    queuedAt.clear();
     currentUtterance = null;
     currentNotice = null;
     if (speechAvailable()) window.speechSynthesis.cancel();

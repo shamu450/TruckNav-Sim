@@ -31,6 +31,10 @@ export interface DeliveryWindowInfo {
 
 /** Only announce a change once the estimate is this far past a boundary. */
 const ANNOUNCE_MARGIN_MINUTES = 10;
+/** A changed estimate must hold this long (real time) before it is said. */
+const SETTLE_MS = 45_000;
+/** At most one opening-hours message this often. */
+const MIN_GAP_MS = 5 * 60_000;
 
 const routeRefs = shallowRef<{
     routeStatsCache: ShallowRef<Float32Array | null>;
@@ -125,15 +129,47 @@ export function useDeliveryWindow() {
 
         // Warn when the expected arrival falls outside the opening hours,
         // and once more if a later estimate gets back inside them. Changes
-        // right on a boundary (estimate jitter) are not announced.
+        // right on a boundary (estimate jitter) are not announced, and a
+        // change must hold for a while: during a rest the game clock jumps,
+        // the required stops reset and the route is recalculated, and the
+        // estimate swung back and forth, saying it three or four times.
+        const keyOf = (w: DeliveryWindowInfo) =>
+            `${destinationCity.value}|${destinationCompany.value}|${w.openText}-${w.closeText}|${w.check!.open ? "open" : "closed"}`;
+        let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+        let pendingKey: string | null = null;
+        let lastAnnouncedAt = 0;
         watch(deliveryWindow, (w) => {
             if (!w?.estimate || !w.check || !settings.value.voiceGuidance) return;
-            const jobKey = `${destinationCity.value}|${destinationCompany.value}|${w.openText}-${w.closeText}`;
-            const state = w.check.open ? "open" : "closed";
-            const key = `${jobKey}|${state}`;
+            const key = keyOf(w);
+            // The estimate updates every tick; only a new open/closed
+            // answer restarts the wait.
+            if (pendingTimer && key === pendingKey) return;
+            if (pendingTimer) clearTimeout(pendingTimer);
+            pendingTimer = null;
+            pendingKey = null;
             if (key === lastAnnounced) return;
-            const sameJob = lastAnnounced?.startsWith(`${jobKey}|`) ?? false;
             if (w.check.marginMinutes < ANNOUNCE_MARGIN_MINUTES) return;
+            pendingKey = key;
+            const fire = () => {
+                pendingTimer = null;
+                const now = deliveryWindow.value;
+                if (!now?.estimate || !now.check || keyOf(now) !== key) return;
+                if (now.check.marginMinutes < ANNOUNCE_MARGIN_MINUTES) return;
+                const wait = lastAnnouncedAt + MIN_GAP_MS - Date.now();
+                if (wait > 0) {
+                    pendingTimer = setTimeout(fire, wait);
+                    return;
+                }
+                announce(now, key);
+            };
+            pendingTimer = setTimeout(fire, SETTLE_MS);
+        });
+
+        function announce(w: DeliveryWindowInfo, key: string) {
+            if (!w.estimate || !w.check) return;
+            const jobKey = key.slice(0, key.lastIndexOf("|"));
+            const sameJob = lastAnnounced?.startsWith(`${jobKey}|`) ?? false;
+            lastAnnouncedAt = Date.now();
             if (w.check.open) {
                 // Only worth saying if we warned about this job before.
                 if (sameJob)
@@ -151,7 +187,7 @@ export function useDeliveryWindow() {
                 if (text) speakNotice(text);
             }
             lastAnnounced = key;
-        });
+        }
     }
 
     return { deliveryWindow, start };
