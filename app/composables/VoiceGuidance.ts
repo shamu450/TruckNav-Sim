@@ -383,19 +383,30 @@ export const useVoiceGuidance = (opts: {
     );
 
     // Mobile browsers only allow audio after the user has touched the page.
-    // Say a short confirmation on the first touch so later directions play.
+    // Finger-down does not count as that touch (Firefox and Chrome refuse
+    // play() with NotAllowedError); lifting the finger or a click does. Say
+    // a short confirmation the first time, and keep trying on later taps
+    // until the keep-awake sound is actually playing.
     if (typeof window !== "undefined") {
-        const unlock = () => {
-            window.removeEventListener("pointerdown", unlock);
-            if (settings.value.voiceGuidance) {
-                unlockAudio(settings.value.keepHeadphonesAwake !== false);
-                speak("Voice guidance ready");
-            }
+        const events = ["pointerup", "touchend", "click"] as const;
+        let greeted = false;
+        const detach = () => {
+            for (const ev of events) window.removeEventListener(ev, unlock);
         };
-        window.addEventListener("pointerdown", unlock);
-        onBeforeUnmount(() =>
-            window.removeEventListener("pointerdown", unlock),
-        );
+        function unlock() {
+            if (!settings.value.voiceGuidance) return;
+            const wantAwake = settings.value.keepHeadphonesAwake !== false;
+            if (!greeted) {
+                greeted = true;
+                unlockAudio(wantAwake);
+                speak("Voice guidance ready");
+            } else if (wantAwake && audioStatus.keepAwake !== "playing") {
+                setKeepAwake(true);
+            }
+            if (audioStatus.keepAwake === "playing" || !wantAwake) detach();
+        }
+        for (const ev of events) window.addEventListener(ev, unlock);
+        onBeforeUnmount(detach);
     }
 
     return { enabled, debug };
