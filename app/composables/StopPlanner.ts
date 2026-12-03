@@ -142,7 +142,14 @@ export const useStopPlanner = (opts: {
         prefer: "latest" | "earliest" = "latest",
     ): Promise<StopChoice[]> {
         const [a, b, c, d] = pathBox(path, from, to, BOX_PAD_DEG, BOX_PAD_DEG);
-        const facilities = await facilitiesInBox(kind, a, b, c, d);
+        const facilities = await facilitiesInBox(
+            kind,
+            a,
+            b,
+            c,
+            d,
+            settings.value.skipGarageStations !== false,
+        );
         return chooseStops(path, facilities, from, to, toWorld, prefer);
     }
 
@@ -487,6 +494,7 @@ export const useStopPlanner = (opts: {
                     truck[1] - pad,
                     truck[0] + pad,
                     truck[1] + pad,
+                    settings.value.skipGarageStations !== false,
                 );
                 ranked = rankNearest(
                     truck,

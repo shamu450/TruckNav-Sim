@@ -82,6 +82,8 @@ export interface AppSettingsState {
     mapTapping: boolean;
     autoSleepStops: boolean;
     autoFuelStops: boolean;
+    /** Leave out fuel / parking at company garages (owned ones can't be told apart). */
+    skipGarageStations: boolean;
     sleepBufferMinutes: number;
     fuelReservePercent: number;
     /** Read Gelex's Rest Anywhere plugin files (via the desktop app) when present. */
@@ -148,6 +150,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     mapTapping: true,
     autoSleepStops: false,
     autoFuelStops: false,
+    skipGarageStations: true,
     sleepBufferMinutes: 60,
     fuelReservePercent: 25,
     gelexSync: false,

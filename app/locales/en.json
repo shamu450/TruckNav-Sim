@@ -152,6 +152,7 @@
         "stops": "Sleep & Fuel Stops",
         "autoSleepStops": "Auto-add sleep stops to jobs",
         "autoFuelStops": "Auto-add fuel stops to jobs",
+        "skipGarageStations": "Skip fuel and parking at garages",
         "sleepBufferMinutes": "Sleep timer left at stop",
         "fuelReservePercent": "Fuel left at stop",
         "gelexSync": "Rest Anywhere sync (Gelex)",

@@ -13,7 +13,8 @@ export type FacilityKind =
     | "fuel"
     | "service"
     | "toll"
-    | "border";
+    | "border"
+    | "garage";
 
 export interface Facility {
     kind: FacilityKind;
@@ -26,7 +27,15 @@ const SPRITE_TO_KIND: Record<string, FacilityKind> = {
     service_ico: "service",
     toll_ico: "toll",
     border_ico: "border",
+    garage_large_ico: "garage",
 };
+
+/**
+ * A company garage's own pump / parking icon sits within 40 m of the garage
+ * icon (all 198 garage pumps in ETS2); ordinary stations nearby are further.
+ * Only usable at a garage the driver owns, which the game doesn't report.
+ */
+const GARAGE_RADIUS_DEG = 80 / ((300000 * Math.PI) / 180);
 
 /** Zoom 8 holds every parking/fuel point (checked against zoom 9). */
 const POI_ZOOM = 8;
@@ -99,15 +108,49 @@ function tileFacilities(x: number, y: number): Promise<Facility[]> {
     return cached;
 }
 
-/** All facilities of the given kind inside a lng/lat bounding box. */
+/**
+ * All facilities of the given kind inside a lng/lat bounding box.
+ * `skipGarages` leaves out the ones that belong to a company garage.
+ */
 export async function facilitiesInBox(
     kind: FacilityKind,
     minLng: number,
     minLat: number,
     maxLng: number,
     maxLat: number,
+    skipGarages = false,
 ): Promise<Facility[]> {
     if (!source) return [];
+    const found = await facilitiesInBoxRaw(kind, minLng, minLat, maxLng, maxLat);
+    if (!skipGarages || kind === "garage" || !found.length) return found;
+    const pad = GARAGE_RADIUS_DEG;
+    const garages = await facilitiesInBoxRaw(
+        "garage",
+        minLng - pad,
+        minLat - pad,
+        maxLng + pad,
+        maxLat + pad,
+    );
+    if (!garages.length) return found;
+    return found.filter(
+        (f) =>
+            !garages.some(
+                (g) =>
+                    Math.hypot(
+                        f.coords[0] - g.coords[0],
+                        f.coords[1] - g.coords[1],
+                    ) < pad,
+            ),
+    );
+}
+
+async function facilitiesInBoxRaw(
+    kind: FacilityKind,
+    minLng: number,
+    minLat: number,
+    maxLng: number,
+    maxLat: number,
+): Promise<Facility[]> {
     const [x0, y0] = lngLatToTile(minLng, maxLat, POI_ZOOM);
     const [x1, y1] = lngLatToTile(maxLng, minLat, POI_ZOOM);
 

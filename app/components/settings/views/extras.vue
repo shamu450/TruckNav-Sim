@@ -66,6 +66,14 @@ function toggleAutoFuelStops() {
     updateGlobal("autoFuelStops", !hasAutoFuelStops.value);
 }
 
+const hasSkipGarages = computed(
+    () => settings.value.skipGarageStations !== false,
+);
+
+function toggleSkipGarages() {
+    updateGlobal("skipGarageStations", !hasSkipGarages.value);
+}
+
 const hasGelexSync = computed(() => settings.value.gelexSync === true);
 const { restAnywhere } = useGelexMods();
 
@@ -256,6 +264,23 @@ function toggleGelexSync() {
                         </div>
 
                         <Switch :is-active="hasAutoFuelStops" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div
+                        class="option setting stacked"
+                        @click="toggleSkipGarages"
+                    >
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon name="lucide:warehouse" class="icon" />
+                            </div>
+
+                            <p>{{ t("settings.skipGarageStations") }}</p>
+                        </div>
+
+                        <Switch :is-active="hasSkipGarages" />
                     </div>
 
                     <div class="small-separator"></div>
