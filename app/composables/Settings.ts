@@ -78,6 +78,8 @@ export interface AppSettingsState {
     /** Say "Border checkpoint ahead" / "Entering <country>" on the route. */
     voiceBorders: boolean;
     autoRecenterSeconds: number;
+    /** Map taps set a route / add a stop. Remembered across reloads. */
+    mapTapping: boolean;
     autoSleepStops: boolean;
     autoFuelStops: boolean;
     sleepBufferMinutes: number;
@@ -143,6 +145,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     voiceTolls: false,
     voiceBorders: false,
     autoRecenterSeconds: 0,
+    mapTapping: true,
     autoSleepStops: false,
     autoFuelStops: false,
     sleepBufferMinutes: 60,

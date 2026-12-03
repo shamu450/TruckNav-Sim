@@ -23,7 +23,6 @@ const emit = defineEmits(["goHome"]);
 // MAP STATE
 const mapEl = shallowRef<HTMLElement | null>(null);
 const map = shallowRef<maplibregl.Map | null>(null);
-const isClickingEnabled = ref(true);
 const isAddingStopMode = ref(false);
 
 // UI STATE
@@ -136,7 +135,12 @@ const {
 } = useRouteController(map, nodeCoords, stopNavigationMode, isNavigating);
 
 // Settings Controller
-const { activeSettings, settings } = useSettings();
+const { activeSettings, settings, updateGlobal } = useSettings();
+// Remembered, so a page reload or a finished job leaves it as the driver set it.
+const isClickingEnabled = computed({
+    get: () => settings.value.mapTapping !== false,
+    set: (on: boolean) => updateGlobal("mapTapping", on),
+});
 
 // Optional Gelex Rest Anywhere sync (off unless enabled in settings)
 const { driverHours, start: startGelexMods } = useGelexMods();
@@ -305,9 +309,6 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
             clearRouteState();
             stopNavigationMode();
             currentJobKey.value = "";
-            // Tapping is switched off when a job route starts (no accidental
-            // reroutes); back in free roam, taps should set a route again.
-            isClickingEnabled.value = true;
         }
         return;
     }
