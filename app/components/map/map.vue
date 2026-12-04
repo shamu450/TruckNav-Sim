@@ -445,9 +445,13 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
 watch([hasActiveJob, isMapReady], ([hasJob, isReady]) => {
     if (!isReady || hasJob) return;
 
-    const savedRoute = activeSettings.value.lastJob?.lastRoute;
+    const saved = activeSettings.value.lastJob;
+    const savedRoute = saved?.lastRoute;
 
     if (
+        // Only a free-drive route. A route saved for a job is that job's:
+        // once it is delivered (job gone) it must not come back.
+        !saved?.key &&
         savedRoute &&
         savedRoute.length > 0 &&
         !isRouteActive.value &&
