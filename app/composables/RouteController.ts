@@ -322,6 +322,83 @@ export const useRouteController = (
      * @param avgSpeed - Average driving speed used to calculate realistic travel ETA.
      * @param tempWaypointLocations - Temporary waypoints target to check if the route is reachable.
      */
+    /** Road nodes near a stop, searching wider until some are found. */
+    async function nodeGroupFor(waypoint: [number, number]): Promise<number[]> {
+        let candidates: number[] = [];
+        for (const radius of [0.001, 0.003, 0.015, 0.05, 0.1]) {
+            candidates = (await getClosestNodesInWorker(waypoint, 5, radius)) ?? [];
+            if (candidates.length > 0) break;
+        }
+        return candidates;
+    }
+
+    /** Most stops for which every position of a new one is tried. */
+    const BEST_ORDER_MAX_STOPS = 8;
+
+    /**
+     * The stop list with `stop` put where the whole trip is quickest
+     * (shortest, in "shortest" mode), each position routed for real. With
+     * `keepLast` (a job) the delivery stays last. Null: couldn't work it out.
+     */
+    async function bestOrderWithStop(
+        stop: [number, number],
+        truckCoords: [number, number],
+        truckHeading: number,
+        sdkScale: number,
+        avgSpeed: number,
+        keepLast: boolean,
+    ): Promise<[number, number][] | null> {
+        const stops = [...waypointList.value];
+        if (stops.length === 0 || stops.length > BEST_ORDER_MAX_STOPS)
+            return null;
+
+        const startConfig = await findBestStartConfigurationInWorker(
+            truckCoords,
+            truckHeading,
+            50,
+        );
+        if (!startConfig) return null;
+
+        const groups: number[][] = [];
+        for (const s of stops) groups.push(await nodeGroupFor(s));
+        const newGroup = await nodeGroupFor(stop);
+        if (newGroup.length === 0) return null;
+
+        const mode = activeSettings.value.routeMode;
+        const userDlcs = toRaw(activeSettings.value.ownedDlcs);
+        const lastPos = keepLast ? stops.length - 1 : stops.length;
+
+        let best: [number, number][] | null = null;
+        let bestCost = Infinity;
+        for (let pos = 0; pos <= lastPos; pos++) {
+            const order = [...stops];
+            order.splice(pos, 0, stop);
+            const orderGroups = [...groups];
+            orderGroups.splice(pos, 0, newGroup);
+            const res: FinalPayload | null = await calculateMultiRouteInWorker(
+                startConfig.fromId,
+                order,
+                orderGroups,
+                truckHeading,
+                startConfig.type as "road" | "yard",
+                userDlcs,
+                sdkScale,
+                avgSpeed,
+                mode,
+            );
+            if (!res?.displayPath?.length) continue;
+            const last = (res.displayPath.length - 1) * 3;
+            const cost =
+                mode === "shortest" ? res.stats[last] : res.stats[last + 1];
+            if (cost === undefined || !Number.isFinite(cost)) continue;
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = order;
+            }
+        }
+        return best;
+    }
+
     async function handleMultiRouteCalculation(
         truckCoords: [number, number],
         truckHeading: number,
@@ -361,42 +438,7 @@ export const useRouteController = (
 
             const waypointsNodeGroups: number[][] = [];
             for (const waypoint of tempWaypointLocations) {
-                let candidates = await getClosestNodesInWorker(
-                    waypoint,
-                    5,
-                    0.001,
-                );
-
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.003,
-                    );
-                }
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.015,
-                    );
-                }
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.05,
-                    );
-                }
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.1,
-                    );
-                }
-
-                waypointsNodeGroups.push(candidates);
+                waypointsNodeGroups.push(await nodeGroupFor(waypoint));
             }
 
             const userDlcs = toRaw(activeSettings.value.ownedDlcs);
@@ -851,8 +893,53 @@ export const useRouteController = (
         avgSpeed: number,
         isInsertMode: boolean = false,
         isResetJobMode: boolean = false,
+        bestOrder: boolean = false,
     ) {
         let tempWaypointLocations: [number, number][] = [];
+
+        // A tapped stop: try it in every position and keep the quickest
+        // trip, so stops don't have to be tapped in driving order. On a
+        // job the delivery stays last.
+        if (
+            bestOrder &&
+            !isResetJobMode &&
+            !Array.isArray(coords[0]) &&
+            isRouteActive.value &&
+            !isCalculating.value &&
+            isWorkerReady.value
+        ) {
+            const id = routeId;
+            isCalculating.value = true;
+            let order: [number, number][] | null = null;
+            try {
+                order = await bestOrderWithStop(
+                    coords as [number, number],
+                    truckCoords,
+                    truckHeading,
+                    sdkScale,
+                    avgSpeed,
+                    hasActiveJob.value,
+                );
+            } catch (e) {
+                console.error(`Stop ordering failed: ${e}`);
+            } finally {
+                isCalculating.value = false;
+            }
+            // The route was changed or cleared meanwhile: leave it be.
+            if (id !== routeId) return;
+            if (order) {
+                await handleMultiRouteCalculation(
+                    truckCoords,
+                    truckHeading,
+                    sdkScale,
+                    avgSpeed,
+                    true,
+                    order,
+                );
+                return;
+            }
+            // Couldn't work it out: fall back to the old placement below.
+        }
 
         if (isResetJobMode) {
             tempWaypointLocations = Array.isArray(coords[0])

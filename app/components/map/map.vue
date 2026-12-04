@@ -765,6 +765,9 @@ onMounted(async () => {
                 currentScale,
                 averageSpeed.value,
                 isInsertMode,
+                false,
+                // Put the tapped stop where the trip is quickest.
+                true,
             );
         });
 
