@@ -48,6 +48,13 @@ import {
 } from "./discordRpc";
 import axios from "axios";
 import extract from "extract-zip";
+import {
+    findRestAnywherePlugins,
+    getSteamLibraries,
+    readMultidropTrips,
+    readRestAnywhere,
+    type GelexGame,
+} from "./gelexMods";
 
 const appSettings = getSettings();
 
@@ -307,8 +314,25 @@ async function getSteamPath() {
 
 const exeName = "TruckNavTelemetry.exe";
 let telemetryProcess: ChildProcess | null = null;
+let telemetryRestartTimer: ReturnType<typeof setTimeout> | null = null;
+/** Times of recent unexpected exits, to slow down restarts if it keeps dying. */
+const telemetryCrashTimes: number[] = [];
+
+/** Restart delay after the helper dies on its own: 2 s, 5 s, 10 s, 30 s, then 60 s. */
+function telemetryRestartDelayMs(): number {
+    const now = Date.now();
+    telemetryCrashTimes.push(now);
+    while (telemetryCrashTimes.length && now - telemetryCrashTimes[0]! > 10 * 60_000)
+        telemetryCrashTimes.shift();
+    const steps = [2000, 5000, 10000, 30000];
+    return steps[telemetryCrashTimes.length - 1] ?? 60000;
+}
 
 async function startTelemetryServer() {
+    if (telemetryRestartTimer) {
+        clearTimeout(telemetryRestartTimer);
+        telemetryRestartTimer = null;
+    }
     try {
         const serverPath = app.isPackaged
             ? path.join(process.resourcesPath, "bin", exeName)
@@ -334,25 +358,45 @@ async function startTelemetryServer() {
         logStream.write(`\n\n--- App Boot: ${new Date().toISOString()} ---\n`);
         logStream.write(`Path: ${serverPath}\nPackaged: ${app.isPackaged}\n\n`);
 
-        telemetryProcess = spawn(serverPath, [], {
+        const proc = spawn(serverPath, [], {
             cwd: serverDir,
             windowsHide: true,
         });
+        telemetryProcess = proc;
 
-        telemetryProcess.stdout?.pipe(logStream);
-        telemetryProcess.stderr?.pipe(logStream);
+        // end: false so the stream stays open to record the exit below
+        // (piping used to close it first, so exits were never logged).
+        proc.stdout?.pipe(logStream, { end: false });
+        proc.stderr?.pipe(logStream, { end: false });
 
-        telemetryProcess.on("error", (err: any) => {
+        proc.on("error", (err: any) => {
             logStream.write(
                 `[FATAL ERROR]: Failed to start process: ${err.message}\n`,
             );
         });
 
-        telemetryProcess.on("close", (code: number) => {
+        proc.on("close", (code: number | null, signal: string | null) => {
             logStream.write(
-                `[INFO]: Server process exited with code ${code}\n`,
+                `[INFO] ${new Date().toISOString()}: Server process exited with code ${code}` +
+                    (signal ? ` (signal ${signal})` : "") +
+                    "\n",
             );
+            // Stopped on purpose (app quitting, or replaced by a new start).
+            if (telemetryProcess !== proc || (app as any).isQuitting) {
+                logStream.end();
+                return;
+            }
             telemetryProcess = null;
+            // It died on its own: the map would stay "Game Offline". Restart it.
+            const delay = telemetryRestartDelayMs();
+            logStream.write(
+                `[INFO]: Unexpected exit; restarting in ${delay / 1000} s\n`,
+            );
+            logStream.end();
+            telemetryRestartTimer = setTimeout(() => {
+                telemetryRestartTimer = null;
+                if (!(app as any).isQuitting) startTelemetryServer();
+            }, delay);
         });
     } catch (globalError) {
         console.error("Failed to start telemetry server:", globalError);
@@ -361,6 +405,11 @@ async function startTelemetryServer() {
 
 const killTelemetry = () => {
     console.log("[Telemetry] Cleaning up background processes...");
+
+    if (telemetryRestartTimer) {
+        clearTimeout(telemetryRestartTimer);
+        telemetryRestartTimer = null;
+    }
 
     if (telemetryProcess) {
         try {
@@ -492,6 +541,22 @@ async function startWebServer() {
         res.json({ success });
     });
 
+    // Optional Gelex mod data (Rest Anywhere, Multidrop). Read-only;
+    // null / [] when the mods are absent.
+    server.get("/api/mods", async (req, res) => {
+        const game: GelexGame = req.query.game === "ats" ? "ats" : "ets2";
+        let restAnywhere = null;
+        let multidrop: ReturnType<typeof readMultidropTrips> = [];
+        try {
+            const pluginsDir = await getRestAnywherePluginsDir(game);
+            restAnywhere = pluginsDir ? readRestAnywhere(pluginsDir) : null;
+        } catch {}
+        try {
+            multidrop = readMultidropTrips(app.getPath("documents"), game);
+        } catch {}
+        res.json({ restAnywhere, multidrop });
+    });
+
     currentPort.value = await getAvailablePort(8628);
     const webDir = app.isPackaged
         ? path.join(process.resourcesPath, "app.asar", "app")
@@ -508,6 +573,23 @@ async function startWebServer() {
     });
 
     server.listen(currentPort.value, "0.0.0.0");
+}
+
+/** Where Rest Anywhere is installed, per game. Re-checked at most once a minute when not found. */
+const raPluginsCache: Record<GelexGame, { dir: string | null; checkedAt: number }> = {
+    ets2: { dir: null, checkedAt: 0 },
+    ats: { dir: null, checkedAt: 0 },
+};
+
+async function getRestAnywherePluginsDir(game: GelexGame): Promise<string | null> {
+    const cached = raPluginsCache[game];
+    if (cached.dir && existsSync(path.join(cached.dir, "anywhere.dll")))
+        return cached.dir;
+    if (Date.now() - cached.checkedAt < 60_000) return null;
+    const libraries = getSteamLibraries(await getSteamPath());
+    cached.dir = findRestAnywherePlugins(libraries, game);
+    cached.checkedAt = Date.now();
+    return cached.dir;
 }
 
 async function getAvailablePort(startingPort: number): Promise<number> {

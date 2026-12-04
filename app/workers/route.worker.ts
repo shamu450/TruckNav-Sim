@@ -1,5 +1,6 @@
 import RBush from "rbush";
 import {
+    countMissingRoundaboutArms,
     executeMultiRoute,
     finalizeAndSendRouteResult,
     findBestStartConfiguration,
@@ -8,6 +9,10 @@ import {
 } from "~/assets/utils/routing/routeExecution";
 import type { WorkerCityArea } from "~/assets/utils/routing/routeStats";
 import { TypedNodeCoordsMap } from "~/assets/utils/routing/TypedNodeCoordsMap";
+import {
+    mainRoadNetwork,
+    snapStopToRoad,
+} from "~/assets/utils/routing/stopSnapping";
 import type { MapScaleConfig } from "~/composables/CityData";
 import type {
     CalcMultiRoutePayload,
@@ -29,6 +34,23 @@ let nodeCoordsF64: Float64Array | null = null;
 let nodeCoordsMapInstance: TypedNodeCoordsMap | null = null;
 const nodeTree = new RBush<NodeIndexItem>();
 const yardTree = new RBush<YardPolygonItem>();
+/** Largest connected road network, worked out on the first stop snap. */
+let mainNetwork: Set<number> | null = null;
+
+/** Road points a waypoint at this spot snaps to (wider search near yards). */
+function closestNodesForRouting(
+    target: [number, number],
+    searchLimit: number,
+    radiusDeg: number,
+): number[] {
+    const nearYard = isCoordNearYard(target, yardTree);
+    return getClosestNodes(
+        target,
+        nearYard ? Math.max(searchLimit, 15) : searchLimit,
+        nearYard ? Math.max(radiusDeg, 0.004) : radiusDeg,
+        nodeTree,
+    );
+}
 
 self.onmessage = async (e: MessageEvent) => {
     const { type, requestId, payload } = e.data;
@@ -50,6 +72,7 @@ self.onmessage = async (e: MessageEvent) => {
             nodeCoordsMapInstance = new TypedNodeCoordsMap(nodeCoordsF64);
 
             adjacency = new Map();
+            mainNetwork = null;
 
             if (cities) cityNodes = cities;
             if (scaleConfig) workerScaleConfig = scaleConfig;
@@ -107,6 +130,8 @@ self.onmessage = async (e: MessageEvent) => {
                     uniqueNodes.set(v, { id: v, lng, lat });
                 }
             }
+
+            countMissingRoundaboutArms(adjacency);
 
             const items: NodeIndexItem[] = [];
             for (const node of uniqueNodes.values()) {
@@ -227,6 +252,42 @@ self.onmessage = async (e: MessageEvent) => {
             requestId,
             payload: startConfig ?? null,
         });
+    }
+
+    // Sleep / fuel / service stop: move it onto a road point the route can
+    // both reach and leave (see stopSnapping.ts).
+    if (type === "SNAP_STOP") {
+        const { coords, bearing } = payload as {
+            coords: [number, number];
+            bearing?: number;
+        };
+        let result: [number, number] | null = null;
+        if (adjacency && nodeCoordsMapInstance) {
+            if (!mainNetwork)
+                mainNetwork = mainRoadNetwork(
+                    adjacency,
+                    nodeCoordsMapInstance.keys(),
+                );
+            result =
+                (bearing !== undefined
+                    ? snapStopToRoad(
+                          coords,
+                          closestNodesForRouting,
+                          nodeCoordsMapInstance,
+                          mainNetwork,
+                          bearing,
+                          adjacency,
+                      )
+                    : null) ??
+                // No same-direction road point: any drivable one.
+                snapStopToRoad(
+                    coords,
+                    closestNodesForRouting,
+                    nodeCoordsMapInstance,
+                    mainNetwork,
+                );
+        }
+        self.postMessage({ type: "SNAP_STOP_RESULT", requestId, payload: result });
     }
 
     if (type === "GET_CLOSEST_NODES") {

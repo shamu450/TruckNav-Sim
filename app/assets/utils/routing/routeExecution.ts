@@ -518,6 +518,135 @@ export function executeMultiRoute(
     };
 }
 
+/**
+ * Exit numbers for roundabouts built from road pieces.
+ *
+ * Some roundabouts in the map data are one prefab and carry the real exit
+ * number (1, 2, 3...). Others are built from several pieces, and each piece
+ * only carries a code: -3 entering the ring, -1 staying on it, -2 leaving it.
+ * Upstream turned "entering" (-3) into "1st exit", so on those roundabouts the
+ * driver was always told "first exit" (field report: told 1st, game said 3rd).
+ *
+ * Here the exit number is counted instead: one for every exit road the route
+ * drives past on the ring (a piece where a "leave" road branches off that the
+ * route does not take), plus one for the exit it takes. The number goes on the
+ * first roundabout edge, which is the one the directions list reads.
+ * Checked on the ETS2 v2 graph (roundabout near -51720, 34150).
+ */
+/**
+ * One-piece roundabouts: an arm trucks can't use is left out of the graph,
+ * so its exit wasn't counted ("1st exit" where the game and the signs say
+ * 2nd). The arms sit evenly round the ring, so the distance each exit is
+ * short of the full loop (U-turn) shows its true position. Rewrites the
+ * stored exit numbers in place. Rings with uneven spacing or no U-turn edge
+ * are left as they are.
+ */
+export function countMissingRoundaboutArms(
+    adjacency: Map<number, RoadEdge[]>,
+) {
+    const byPrefab = new Map<number, Map<number, RoadEdge[]>>();
+    for (const [u, edges] of adjacency) {
+        for (const e of edges) {
+            if (e.maneuverType !== 3 || !(e.exitNumber > 0)) continue;
+            const pf = e.vPrefabId ?? 0;
+            if (!byPrefab.has(pf)) byPrefab.set(pf, new Map());
+            const entries = byPrefab.get(pf)!;
+            if (!entries.has(u)) entries.set(u, []);
+            entries.get(u)!.push(e);
+        }
+    }
+
+    for (const entries of byPrefab.values()) {
+        // Metres each exit is short of the full loop, per entry.
+        const back: { e: RoadEdge; d: number }[] = [];
+        let complete = true;
+        for (const [u, list] of entries) {
+            const loop = list.find((e) => e.to === u);
+            if (!loop) {
+                complete = false;
+                break;
+            }
+            for (const e of list)
+                if (e !== loop) back.push({ e, d: loop.weight - e.weight });
+        }
+        if (!complete || !back.length) continue;
+
+        const spacing = Math.min(...back.map((b) => b.d));
+        if (!(spacing > 5)) continue;
+        const steps = back.map((b) => b.d / spacing);
+        if (steps.some((m) => Math.abs(m - Math.round(m)) > 0.2)) continue;
+
+        const arms = Math.max(...steps.map(Math.round)) + 1;
+        if (arms <= entries.size) continue; // nothing missing
+
+        for (const [u, list] of entries)
+            for (const e of list) if (e.to === u) e.exitNumber = arms;
+        for (const b of back)
+            b.e.exitNumber = arms - Math.round(b.d / spacing);
+    }
+}
+
+export function fixPieceRoundaboutExits(
+    nodeSequence: number[],
+    sequenceManeuvers: Int8Array,
+    sequenceExits: Int8Array,
+    adjacency: Map<number, RoadEdge[]>,
+) {
+    const n = nodeSequence.length - 1;
+    let i = 0;
+    while (i < n) {
+        if (sequenceManeuvers[i] !== 3) {
+            i++;
+            continue;
+        }
+        const runStart = i;
+        let runEnd = i;
+        while (runEnd + 1 < n && sequenceManeuvers[runEnd + 1] === 3) runEnd++;
+
+        const rawCode = (k: number) => {
+            const e = adjacency
+                .get(nodeSequence[k]!)
+                ?.find((r) => r.to === nodeSequence[k + 1]);
+            return e ? e.exitNumber || 0 : 0;
+        };
+
+        // Only runs built from pieces (all codes negative or zero).
+        let isPieces = false;
+        let isPrefab = false;
+        for (let k = runStart; k <= runEnd; k++) {
+            const c = rawCode(k);
+            if (c < 0) isPieces = true;
+            if (c > 0) isPrefab = true;
+        }
+
+        if (isPieces && !isPrefab) {
+            let passed = 0;
+            let exitNumber = 0;
+            for (let k = runStart; k <= runEnd; k++) {
+                const c = rawCode(k);
+                if (c === -2) {
+                    exitNumber = passed + 1;
+                    break;
+                }
+                if (c === -1) {
+                    const u = nodeSequence[k]!;
+                    const taken = nodeSequence[k + 1];
+                    const exitHere = (adjacency.get(u) ?? []).some(
+                        (r) => r.to !== taken && r.exitNumber === -2,
+                    );
+                    if (exitHere) passed++;
+                }
+            }
+            for (let k = runStart; k <= runEnd; k++) sequenceExits[k] = 0;
+            // 0 (no exit found, e.g. the route ends on the ring): the
+            // directions say "exit at the roundabout" without a number.
+            sequenceExits[runStart] = exitNumber;
+        }
+
+        i = runEnd + 1;
+    }
+}
+
 export interface FinalizeRouteParams {
     rawCoordinates: [number, number][];
     nodeSequence: number[];
@@ -540,6 +669,10 @@ export interface FinalPayload {
     nodeKms: Float32Array<ArrayBuffer>;
     sequenceManeuvers: Int8Array<ArrayBuffer>;
     sequenceExits: Int8Array<ArrayBuffer>;
+    /** 1 where the driver has another road to take (a real decision). */
+    sequenceHasChoice?: Uint8Array<ArrayBuffer>;
+    /** Exit side: 1 right, -1 left, 0 unknown. */
+    sequenceExitSide?: Int8Array<ArrayBuffer>;
     snappedNodeIds: number[];
     endId: number | undefined;
 }
@@ -619,6 +752,75 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
         sequenceExits[i] = exitNum;
     }
 
+    fixPieceRoundaboutExits(nodeSequence, sequenceManeuvers, sequenceExits, adjacency);
+
+    // 1 where the road really branches at this node or one of the two route
+    // nodes before it (ignoring the way back). Instructions without a branch
+    // are where the road only bends, e.g. a "take the exit" on a curve with no
+    // other way to go; voice guidance stays quiet for those.
+    const branchesAt = (k: number) => {
+        const node = nodeSequence[k]!;
+        const cameFrom = k > 0 ? nodeSequence[k - 1] : undefined;
+        const targets = new Set<number>();
+        for (const edge of adjacency.get(node) ?? []) {
+            if (edge.to !== cameFrom) targets.add(edge.to);
+        }
+        return targets.size >= 2;
+    };
+    // "Take the exit" where the route actually stays on the LEFT branch of a
+    // split is really "keep left" (field test: told to take the exit where
+    // keeping left was needed to carry on). At the branching node, if every
+    // other way out heads to the right of the route's way, say keep left.
+    // 1 = exit on the right, -1 = on the left, 0 = unknown (spoken as such).
+    const sequenceExitSide = new Int8Array(nodeSequence.length);
+    for (let i = 0; i < nodeSequence.length - 1; i++) {
+        if (sequenceManeuvers[i] !== 5) continue;
+        for (const k of [i, i - 1, i - 2]) {
+            if (k < 0) break;
+            const node = nodeSequence[k]!;
+            const cameFrom = k > 0 ? nodeSequence[k - 1] : undefined;
+            const next = nodeSequence[k + 1];
+            const outs = (adjacency.get(node) ?? []).filter(
+                (e) => e.to !== cameFrom,
+            );
+            if (new Set(outs.map((e) => e.to)).size < 2) continue;
+            const chosen = outs.find((e) => e.to === next);
+            const here = nodeCoordsMap.get(node);
+            const chosenEnd = nodeCoordsMap.get(next!);
+            if (!chosen || !here || !chosenEnd) break;
+            // Where each branch ends up, seen from the split. Starting angles
+            // of lane splits are often within a few degrees of each other;
+            // end points separate clearly. On 40 ETS2 routes: 82% of exit
+            // splits had the route's branch rightmost, 15% leftmost (these
+            // are "carry on left"); a 3-degree start-angle test caught only
+            // 29 of those 96.
+            const chosenBearing = getBearing(here, chosenEnd);
+            const rel = outs
+                .filter((e) => e.to !== next)
+                .map((e) => {
+                    const end = nodeCoordsMap.get(e.to);
+                    if (!end) return NaN;
+                    let d = getBearing(here, end) - chosenBearing;
+                    while (d <= -180) d += 360;
+                    while (d > 180) d -= 360;
+                    return d;
+                });
+            if (rel.length && rel.every((d) => d > 0)) sequenceManeuvers[i] = 6;
+            // Every other branch ends to the left of ours: exit on the right.
+            else if (rel.length && rel.every((d) => d < 0)) sequenceExitSide[i] = 1;
+            break;
+        }
+    }
+
+    const sequenceHasChoice = new Uint8Array(nodeSequence.length);
+    for (let i = 0; i < nodeSequence.length - 1; i++) {
+        if (!sequenceManeuvers[i]) continue;
+        sequenceHasChoice[i] =
+            branchesAt(i) || (i >= 1 && branchesAt(i - 1)) || (i >= 2 && branchesAt(i - 2))
+                ? 1
+                : 0;
+    }
+
     self.postMessage(
         {
             type: "RESULT",
@@ -630,6 +832,8 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
                 nodeKms,
                 sequenceManeuvers,
                 sequenceExits,
+                sequenceHasChoice,
+                sequenceExitSide,
                 snappedNodeIds: snappedNodeIds || [],
                 endId: nodeSequence[nodeSequence.length - 1],
             },
@@ -639,6 +843,8 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
             nodeKms.buffer,
             sequenceManeuvers.buffer,
             sequenceExits.buffer,
+            sequenceHasChoice.buffer,
+            sequenceExitSide.buffer,
         ],
     );
 }

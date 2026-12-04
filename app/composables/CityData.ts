@@ -451,6 +451,7 @@ export function useCityData() {
 
     return {
         scsCitiesData,
+        villageData,
         mapScaleConfig,
         yardsData,
         loadLocationData,

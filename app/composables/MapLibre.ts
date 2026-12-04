@@ -7,6 +7,7 @@ import {
 import { BlobSource } from "~/assets/utils/shared/BlobSource";
 import { getMapFileUrl } from "~/assets/utils/shared/fileManager";
 import { getActiveMapFolder } from "~/assets/utils/map/helpers";
+import { setFacilitySource } from "~/assets/utils/map/facilityPois";
 
 export async function initializeMap(
     container: HTMLElement,
@@ -40,6 +41,7 @@ export async function initializeMap(
                 if (!testCheck.ok) throw new Error("Local server failed");
 
                 protocol.add(pmtilesInstance);
+                if (key === "all-data") setFacilitySource(pmtilesInstance);
 
                 const meta: any = await pmtilesInstance
                     .getMetadata()
@@ -65,6 +67,8 @@ export async function initializeMap(
         const blob = await response.blob();
         pmtilesInstance = new PMTiles(new BlobSource(blob, key));
         protocol.add(pmtilesInstance);
+        // Parking / fuel points for sleep and fuel stops are read from here.
+        if (key === "all-data") setFacilitySource(pmtilesInstance);
         console.log(`[PMTiles] Running on Blob fallback: ${fileName}`);
 
         const meta: any = await pmtilesInstance.getMetadata().catch(() => null);

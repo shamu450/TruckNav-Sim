@@ -10,6 +10,14 @@ import {
     lightenColor,
 } from "~/assets/utils/shared/colors";
 import { generateTruckIcon } from "~/assets/utils/map/markers";
+import {
+    convertGeoToAts,
+    convertGeoToEts2,
+} from "~/assets/utils/map/converters";
+import {
+    stepStopVisit,
+    type StopVisit,
+} from "~/assets/utils/routing/stopVisit";
 import type { settingsView } from "~/types";
 import {
     getPercentage,
@@ -23,7 +31,6 @@ const emit = defineEmits(["goHome"]);
 // MAP STATE
 const mapEl = shallowRef<HTMLElement | null>(null);
 const map = shallowRef<maplibregl.Map | null>(null);
-const isClickingEnabled = ref(true);
 const isAddingStopMode = ref(false);
 
 // UI STATE
@@ -51,8 +58,10 @@ const {
     stopTelemetry,
 
     gameConnected,
+    gamePaused,
     truckCoords,
     truckHeading,
+    truckSpeed,
     hasActiveJob,
     destinationCity,
     scale,
@@ -60,6 +69,7 @@ const {
     destinationCompany,
     fuel,
     fuelCapacity,
+    fuelRange,
     restStopMinutes,
     remainingTime,
 
@@ -119,12 +129,206 @@ const {
     routeFound,
     fullRouteDirections,
     nextTurnDistance,
+    nextTurnWorldMetres,
+    followingTurnWorldMetres,
+    nextTurnMeasuredId,
+    currentRoutePath,
+    routeStatsCache,
+    currentRouteIndex,
+    waypointList,
+    pinStop,
+    snapStopInWorker,
+    removeWaypointAtIndex,
     clearAlternativeRoutes,
     routeOptions,
 } = useRouteController(map, nodeCoords, stopNavigationMode, isNavigating);
 
 // Settings Controller
-const { activeSettings, settings } = useSettings();
+const { activeSettings, settings, updateGlobal } = useSettings();
+// Remembered, so a page reload or a finished job leaves it as the driver set it.
+const isClickingEnabled = computed({
+    get: () => settings.value.mapTapping !== false,
+    set: (on: boolean) => updateGlobal("mapTapping", on),
+});
+
+// Optional Gelex Rest Anywhere sync (off unless enabled in settings)
+const { driverHours, start: startGelexMods } = useGelexMods();
+startGelexMods();
+
+// Stops on the way come off the route once used (see stopVisit.ts).
+let stopVisit: StopVisit | null = null;
+let droppingStop = false;
+const stopVisitTimer = setInterval(() => {
+    const list = waypointList.value;
+    const pos = truckCoords.value;
+    if (droppingStop || isCalculatingRoute.value) return;
+    // Bus routes are a chain of bus stops the app handles itself.
+    if (list.length < 2 || !pos || activeJobType.value === "Bus") {
+        stopVisit = null;
+        return;
+    }
+    const stop = list[0]!;
+    const toWorld =
+        settings.value.selectedGame === "ats" ? convertGeoToAts : convertGeoToEts2;
+    const [tx, tz] = toWorld(pos[0], pos[1]);
+    const [sx, sz] = toWorld(stop[0], stop[1]);
+    const step = stepStopVisit(stopVisit, {
+        key: `${stop[0]},${stop[1]}`,
+        metres: Math.hypot(sx - tx, sz - tz),
+        speedKph: truckSpeed.value,
+        fuel: fuel.value,
+        restMinutes: restStopMinutes.value,
+        dueMinutes: driverHours.value?.dueInMinutes ?? null,
+        paused: gamePaused.value,
+        now: Date.now(),
+    });
+    stopVisit = step.visit;
+    if (!step.used) return;
+
+    droppingStop = true;
+    void removeWaypointAtIndex(
+        0,
+        pos,
+        truckHeading.value,
+        scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+        averageSpeed.value,
+    ).finally(() => (droppingStop = false));
+}, 2000);
+onBeforeUnmount(() => clearInterval(stopVisitTimer));
+
+// Spoken turn-by-turn directions (browser text-to-speech)
+// Sleep and fuel stops (button + optional automatic on new jobs)
+const {
+    addStops,
+    onStopButton,
+    busy: isPlanningStops,
+    noticeText: stopNoticeText,
+    noticePing: stopNoticePing,
+} = useStopPlanner({
+    currentRoutePath,
+    routeStatsCache,
+    currentRouteIndex,
+    waypointList,
+    isRouteActive,
+    insertStop: async (coords) => {
+        if (!truckCoords.value) return;
+        await handleRouteClick(
+            coords,
+            truckCoords.value,
+            truckHeading.value,
+            scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+            averageSpeed.value,
+            true,
+        );
+    },
+    restStopMinutes,
+    driverHours,
+    fuel,
+    fuelCapacity,
+    fuelRange,
+    isCalculating: isCalculatingRoute,
+    snapStop: snapStopInWorker,
+    pinStop,
+    removeStop: async (coords) => {
+        if (!truckCoords.value) return;
+        const idx = waypointList.value.findIndex(
+            (w) => w[0] === coords[0] && w[1] === coords[1],
+        );
+        if (idx < 0) return;
+        await removeWaypointAtIndex(
+            idx,
+            truckCoords.value,
+            truckHeading.value,
+            scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+            averageSpeed.value,
+        );
+    },
+    routeTo: async (coords) => {
+        if (!truckCoords.value) return;
+        await handleRouteClick(
+            coords,
+            truckCoords.value,
+            truckHeading.value,
+            scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale,
+            averageSpeed.value,
+            false,
+            true,
+        );
+    },
+    startNavigation: () => onStartNavigation(),
+    truckCoords,
+    truckHeading,
+    routeFound,
+});
+
+// Truck inside a company yard (parking up, loading): directions wait.
+const isInCompanyYard = ref(false);
+let lastYardCheck = 0;
+function pointInRing([x, y]: [number, number], ring: [number, number][]) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i]!;
+        const [xj, yj] = ring[j]!;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+            inside = !inside;
+    }
+    return inside;
+}
+const yardBoxes = computed(() =>
+    yardsData.value.map((ring) => {
+        let minX = Infinity,
+            maxX = -Infinity,
+            minY = Infinity,
+            maxY = -Infinity;
+        for (const [x, y] of ring) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+        return { ring, minX, maxX, minY, maxY };
+    }),
+);
+watch(truckCoords, (pos) => {
+    const now = Date.now();
+    if (!pos || now - lastYardCheck < 1500) return;
+    lastYardCheck = now;
+    isInCompanyYard.value = yardBoxes.value.some(
+        (b) =>
+            pos[0] >= b.minX &&
+            pos[0] <= b.maxX &&
+            pos[1] >= b.minY &&
+            pos[1] <= b.maxY &&
+            pointInRing(pos, b.ring),
+    );
+});
+
+const { debug: voiceDebug } = useVoiceGuidance({
+    directions: fullRouteDirections,
+    kmToTurn: nextTurnDistance,
+    metresToTurn: nextTurnWorldMetres,
+    metresToFollowing: followingTurnWorldMetres,
+    measuredTurnId: nextTurnMeasuredId,
+    speedKph: truckSpeed,
+    isNavigating,
+    isHeld: isInCompanyYard,
+});
+// Rest Anywhere delivery windows: arrival estimate, card and warnings.
+useDeliveryWindow().start({
+    routeStatsCache,
+    currentRoutePath,
+    currentRouteIndex,
+    isRouteActive,
+});
+
+// Optional "Toll booth ahead" / "Border checkpoint ahead" / "Entering X"
+useRoadAlerts({
+    currentRoutePath,
+    currentRouteIndex,
+    truckCoords,
+    speedKph: truckSpeed,
+    isNavigating,
+});
 const { t } = useTranslations();
 
 let routeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -209,15 +413,18 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
     let targetRoute: [number, number][];
 
     const savedJob = activeSettings.value.lastJob;
-    if (savedJob?.key === jobTarget && savedJob?.lastRoute?.length) {
-        targetRoute = savedJob.lastRoute;
+    const isRestoredJob =
+        savedJob?.key === jobTarget && !!savedJob?.lastRoute?.length;
+    if (isRestoredJob) {
+        targetRoute = savedJob.lastRoute!;
     } else {
         targetRoute = destCoords;
     }
 
     if (targetRoute.length > 0 && truckCoords.value) {
         currentJobKey.value = jobTarget;
-        isClickingEnabled.value = false;
+        // Tapping stays on during jobs (owner's choice): a tap adds a stop
+        // on the way to the delivery instead of being blocked.
 
         await handleRouteClick(
             targetRoute,
@@ -226,15 +433,25 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
             scale.value,
             averageSpeed.value,
         );
+
+        // A restored job already carries the stops it had.
+        if (!isRestoredJob) {
+            if (settings.value.autoSleepStops) await addStops("sleep", true);
+            if (settings.value.autoFuelStops) await addStops("fuel", true);
+        }
     }
 });
 
 watch([hasActiveJob, isMapReady], ([hasJob, isReady]) => {
     if (!isReady || hasJob) return;
 
-    const savedRoute = activeSettings.value.lastJob?.lastRoute;
+    const saved = activeSettings.value.lastJob;
+    const savedRoute = saved?.lastRoute;
 
     if (
+        // Only a free-drive route. A route saved for a job is that job's:
+        // once it is delivered (job gone) it must not come back.
+        !saved?.key &&
         savedRoute &&
         savedRoute.length > 0 &&
         !isRouteActive.value &&
@@ -526,7 +743,7 @@ onMounted(async () => {
             });
             if (features.length > 0) return;
 
-            if (!isClickingEnabled.value) return;
+            if (!isClickingEnabled.value && !isAddingStopMode.value) return;
             if (!gameConnected.value) return;
             if (!truckCoords.value) return;
 
@@ -534,8 +751,12 @@ onMounted(async () => {
                 scale.value > 0 ? scale.value : mapScaleConfig.value.ruralScale;
 
             const clickCoords: [number, number] = [e.lngLat.lng, e.lngLat.lat];
-            const isInsertMode = isRouteActive.value && isAddingStopMode.value;
-            isAddingStopMode.value = false;
+            // On a job, a tapped point becomes a stop on the way, never a new
+            // end point after the delivery.
+            const isInsertMode =
+                isRouteActive.value &&
+                (isAddingStopMode.value || currentJobKey.value !== "");
+            endAddStopMode();
 
             await handleRouteClick(
                 clickCoords,
@@ -543,6 +764,11 @@ onMounted(async () => {
                 truckHeading.value,
                 currentScale,
                 averageSpeed.value,
+                isInsertMode,
+                false,
+                // A stop on the way goes where the trip is quickest, before
+                // the destination. A plain tap with no job sets a new
+                // destination at the end (e.g. finish at a ferry).
                 isInsertMode,
             );
         });
@@ -621,12 +847,15 @@ function toggleEnableClicking() {
     notificationPing.value++;
 }
 
+// "Add stop" lets the one tap that places the stop through even with
+// tapping off. It never changes the tapping switch: only the driver does
+// (it used to switch tapping on and leave it on).
+function endAddStopMode() {
+    isAddingStopMode.value = false;
+}
+
 const toggleAddStopClicked = () => {
     isAddingStopMode.value = !isAddingStopMode.value;
-
-    if (isAddingStopMode.value) {
-        isClickingEnabled.value = true;
-    }
 };
 
 const onToggleFullscreen = async () => {
@@ -704,6 +933,9 @@ const fuelPercentage = computed(() => {
 });
 
 const restPercentage = computed(() => {
+    // With Rest Anywhere synced, the game's sleep timer is not the real one.
+    const h = driverHours.value;
+    if (h) return getPercentage(Math.max(0, h.dueInMinutes), h.afterBreakMinutes);
     return getRestPercentage(
         restStopMinutes.value,
         settings.value.selectedGame,
@@ -792,6 +1024,11 @@ watch(
 
         <LoadingScreen :show="loading" :progress="progress" />
 
+        <VoiceDebug
+            v-if="settings.voiceDebug && isNavigating"
+            :debug="voiceDebug"
+        />
+
         <div class="ui-safe-container">
             <AnimTransition type="fade">
                 <div
@@ -860,6 +1097,21 @@ watch(
                         </NotificationGeneral>
 
                         <NotificationGeneral
+                            key="stops"
+                            :trigger="stopNoticePing"
+                            :text="stopNoticeText"
+                            :duration="3500"
+                        >
+                            <template #icon>
+                                <Icon
+                                    class="notif-icon"
+                                    name="lucide:map-pin-plus"
+                                    :style="{ color: '#0ea674' }"
+                                />
+                            </template>
+                        </NotificationGeneral>
+
+                        <NotificationGeneral
                             :trigger="notificationPing"
                             :text="
                                 isClickingEnabled
@@ -922,6 +1174,30 @@ watch(
                                 name="lucide:pointer-off"
                                 class="icon"
                             />
+                        </HudButton>
+
+                        <HudButton
+                            v-if="gameConnected"
+                            :class="{ 'theme-color': isPlanningStops }"
+                            :onClick="() => onStopButton('sleep')"
+                        >
+                            <Icon name="lucide:bed" class="icon" />
+                        </HudButton>
+
+                        <HudButton
+                            v-if="gameConnected"
+                            :class="{ 'theme-color': isPlanningStops }"
+                            :onClick="() => onStopButton('fuel')"
+                        >
+                            <Icon name="lucide:fuel" class="icon" />
+                        </HudButton>
+
+                        <HudButton
+                            v-if="gameConnected"
+                            :class="{ 'theme-color': isPlanningStops }"
+                            :onClick="() => onStopButton('service')"
+                        >
+                            <Icon name="lucide:wrench" class="icon" />
                         </HudButton>
 
                         <HudButton
@@ -1000,6 +1276,8 @@ watch(
                                 class="hud-panel-group"
                             >
                                 <DriveJobCard variant="drive-view" />
+                                <DeliveryWindowCard variant="drive-view" />
+                                <MultidropCard variant="drive-view" />
                             </div>
 
                             <div

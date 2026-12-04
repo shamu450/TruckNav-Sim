@@ -14,6 +14,14 @@ import {
     generateDirectionsList,
     type DirectionStep,
 } from "~/assets/utils/routing/directions";
+import {
+    measureTurnProgress,
+    segmentFraction,
+} from "~/assets/utils/routing/turnProgress";
+import {
+    convertGeoToAts,
+    convertGeoToEts2,
+} from "~/assets/utils/map/converters";
 
 import RouteWorker from "~/workers/route.worker?worker&inline";
 import { clearTurnArrows, drawTurnArrows } from "~/assets/utils/map/turnArrows";
@@ -82,8 +90,31 @@ export const useRouteController = (
 
     const fullRouteDirections = ref<DirectionStep[]>([]);
     const nextTurnDistance = ref<number>(0);
+    // For voice guidance: world metres (what the truck actually drives at its
+    // speedometer speed) to the next turn and the one after it.
+    const nextTurnWorldMetres = ref<number>(Infinity);
+    const followingTurnWorldMetres = ref<number>(Infinity);
+    // Id of the turn the two values above were measured for. The upcoming
+    // turn can change (shift) after they were measured, in the same update.
+    const nextTurnMeasuredId = ref<number | null>(null);
 
     const waypointList = ref<[number, number][]>([]);
+    // Stops the app added at facilities (sleep / fuel / service). TruckNav
+    // never drops these for needing a turnaround after them. Saved with the
+    // job so they survive a reload.
+    const pinnedStopKeys = new Set<string>();
+    const stopKey = (c: [number, number]) =>
+        `${Number(c[0]).toFixed(6)},${Number(c[1]).toFixed(6)}`;
+    function isPinnedStop(c: [number, number]) {
+        const k = stopKey(c);
+        return (
+            pinnedStopKeys.has(k) ||
+            (activeSettings.value.lastJob?.pinnedStops ?? []).includes(k)
+        );
+    }
+    function pinStop(c: [number, number]) {
+        pinnedStopKeys.add(stopKey(c));
+    }
     const snappedWaypointNodeIds = ref<number[]>([]);
 
     const routeOptions = shallowRef<RouteOption[]>([]);
@@ -158,6 +189,9 @@ export const useRouteController = (
             key: jobKey,
             initialMinutes,
             lastRoute: [...waypointList.value],
+            pinnedStops: waypointList.value
+                .filter((w) => isPinnedStop(w))
+                .map((w) => stopKey(w)),
         });
     }
 
@@ -288,6 +322,83 @@ export const useRouteController = (
      * @param avgSpeed - Average driving speed used to calculate realistic travel ETA.
      * @param tempWaypointLocations - Temporary waypoints target to check if the route is reachable.
      */
+    /** Road nodes near a stop, searching wider until some are found. */
+    async function nodeGroupFor(waypoint: [number, number]): Promise<number[]> {
+        let candidates: number[] = [];
+        for (const radius of [0.001, 0.003, 0.015, 0.05, 0.1]) {
+            candidates = (await getClosestNodesInWorker(waypoint, 5, radius)) ?? [];
+            if (candidates.length > 0) break;
+        }
+        return candidates;
+    }
+
+    /** Most stops for which every position of a new one is tried. */
+    const BEST_ORDER_MAX_STOPS = 8;
+
+    /**
+     * The stop list with `stop` put where the whole trip is quickest
+     * (shortest, in "shortest" mode), each position routed for real. With
+     * `keepLast` the destination (or delivery) stays last. Null: no result.
+     */
+    async function bestOrderWithStop(
+        stop: [number, number],
+        truckCoords: [number, number],
+        truckHeading: number,
+        sdkScale: number,
+        avgSpeed: number,
+        keepLast: boolean,
+    ): Promise<[number, number][] | null> {
+        const stops = [...waypointList.value];
+        if (stops.length === 0 || stops.length > BEST_ORDER_MAX_STOPS)
+            return null;
+
+        const startConfig = await findBestStartConfigurationInWorker(
+            truckCoords,
+            truckHeading,
+            50,
+        );
+        if (!startConfig) return null;
+
+        const groups: number[][] = [];
+        for (const s of stops) groups.push(await nodeGroupFor(s));
+        const newGroup = await nodeGroupFor(stop);
+        if (newGroup.length === 0) return null;
+
+        const mode = activeSettings.value.routeMode;
+        const userDlcs = toRaw(activeSettings.value.ownedDlcs);
+        const lastPos = keepLast ? stops.length - 1 : stops.length;
+
+        let best: [number, number][] | null = null;
+        let bestCost = Infinity;
+        for (let pos = 0; pos <= lastPos; pos++) {
+            const order = [...stops];
+            order.splice(pos, 0, stop);
+            const orderGroups = [...groups];
+            orderGroups.splice(pos, 0, newGroup);
+            const res: FinalPayload | null = await calculateMultiRouteInWorker(
+                startConfig.fromId,
+                order,
+                orderGroups,
+                truckHeading,
+                startConfig.type as "road" | "yard",
+                userDlcs,
+                sdkScale,
+                avgSpeed,
+                mode,
+            );
+            if (!res?.displayPath?.length) continue;
+            const last = (res.displayPath.length - 1) * 3;
+            const cost =
+                mode === "shortest" ? res.stats[last] : res.stats[last + 1];
+            if (cost === undefined || !Number.isFinite(cost)) continue;
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = order;
+            }
+        }
+        return best;
+    }
+
     async function handleMultiRouteCalculation(
         truckCoords: [number, number],
         truckHeading: number,
@@ -327,42 +438,7 @@ export const useRouteController = (
 
             const waypointsNodeGroups: number[][] = [];
             for (const waypoint of tempWaypointLocations) {
-                let candidates = await getClosestNodesInWorker(
-                    waypoint,
-                    5,
-                    0.001,
-                );
-
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.003,
-                    );
-                }
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.015,
-                    );
-                }
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.05,
-                    );
-                }
-                if (candidates.length === 0) {
-                    candidates = await getClosestNodesInWorker(
-                        waypoint,
-                        5,
-                        0.1,
-                    );
-                }
-
-                waypointsNodeGroups.push(candidates);
+                waypointsNodeGroups.push(await nodeGroupFor(waypoint));
             }
 
             const userDlcs = toRaw(activeSettings.value.ownedDlcs);
@@ -498,12 +574,19 @@ export const useRouteController = (
         routeDistance.value = Math.round(option.km);
         updateRouteEta(option.gameHours, option.realHours);
 
+        // Unknown until the next position update measures it.
+        nextTurnWorldMetres.value = Infinity;
+        nextTurnMeasuredId.value = null;
+        followingTurnWorldMetres.value = Infinity;
+
         fullRouteDirections.value = generateDirectionsList(
             res.nodeSequence,
             res.nodeKms,
             res.sequenceManeuvers,
             res.sequenceExits,
             nodeCoords,
+            res.sequenceHasChoice,
+            res.sequenceExitSide,
         );
 
         if (fullRouteDirections.value.length > 1) {
@@ -635,6 +718,42 @@ export const useRouteController = (
         });
     }
 
+    /**
+     * A sleep / fuel / service stop moved onto a road point the route can
+     * both reach and leave. With a route bearing, a road point going that
+     * way is preferred (not the opposite carriageway). Null: none nearby.
+     */
+    function snapStopInWorker(
+        coords: [number, number],
+        bearing?: number,
+    ): Promise<[number, number] | null> {
+        return new Promise((resolve) => {
+            if (!worker) {
+                resolve(null);
+                return;
+            }
+            const requestId = ++nextRequestId;
+            const handler = (e: MessageEvent) => {
+                if (
+                    e.data.type === "SNAP_STOP_RESULT" &&
+                    e.data.requestId === requestId
+                ) {
+                    worker!.removeEventListener("message", handler);
+                    resolve(e.data.payload ?? null);
+                }
+            };
+            worker.addEventListener("message", handler);
+            worker.postMessage({
+                type: "SNAP_STOP",
+                requestId,
+                payload: {
+                    coords: [Number(coords[0]), Number(coords[1])],
+                    bearing,
+                },
+            });
+        });
+    }
+
     function calculateMultiRouteInWorker(
         startId: number,
         waypointsCoords: [number, number][],
@@ -688,6 +807,9 @@ export const useRouteController = (
                     selectedGame: settings.value.selectedGame,
                     sdkScale: Number(sdkScale),
                     avgSpeed: Number(avgSpeed),
+                    pinnedWaypoints: cleanCoords.map((c) =>
+                        isPinnedStop(c as [number, number]),
+                    ),
                     routeMode,
                 },
             });
@@ -771,8 +893,53 @@ export const useRouteController = (
         avgSpeed: number,
         isInsertMode: boolean = false,
         isResetJobMode: boolean = false,
+        bestOrder: boolean = false,
     ) {
         let tempWaypointLocations: [number, number][] = [];
+
+        // A stop on the way (Add, or a tap on a job): try it in every
+        // position before the destination and keep the quickest trip,
+        // so stops don't have to be added in driving order.
+        if (
+            bestOrder &&
+            !isResetJobMode &&
+            !Array.isArray(coords[0]) &&
+            isRouteActive.value &&
+            !isCalculating.value &&
+            isWorkerReady.value
+        ) {
+            const id = routeId;
+            isCalculating.value = true;
+            let order: [number, number][] | null = null;
+            try {
+                order = await bestOrderWithStop(
+                    coords as [number, number],
+                    truckCoords,
+                    truckHeading,
+                    sdkScale,
+                    avgSpeed,
+                    true,
+                );
+            } catch (e) {
+                console.error(`Stop ordering failed: ${e}`);
+            } finally {
+                isCalculating.value = false;
+            }
+            // The route was changed or cleared meanwhile: leave it be.
+            if (id !== routeId) return;
+            if (order) {
+                await handleMultiRouteCalculation(
+                    truckCoords,
+                    truckHeading,
+                    sdkScale,
+                    avgSpeed,
+                    true,
+                    order,
+                );
+                return;
+            }
+            // Couldn't work it out: fall back to the old placement below.
+        }
 
         if (isResetJobMode) {
             tempWaypointLocations = Array.isArray(coords[0])
@@ -977,6 +1144,9 @@ export const useRouteController = (
             });
 
             map.value.on("click", "destination-layer", async (e) => {
+                // With tapping switched off, a stray touch on a stop marker
+                // must not delete the stop.
+                if (settings.value.mapTapping === false) return;
                 const { truckCoords, truckHeading, averageSpeed, scale } =
                     useEtsTelemetry();
                 if (!truckCoords.value) return;
@@ -1201,7 +1371,34 @@ export const useRouteController = (
             const upcomingTurn = fullRouteDirections.value[1];
 
             if (upcomingTurn && upcomingTurn.cumulativeKm !== undefined) {
-                const distKm = upcomingTurn.cumulativeKm - currentKm;
+                // Interpolate inside the current segment so the distance keeps
+                // counting down between route points.
+                const followingTurn = fullRouteDirections.value[2];
+                const targets = [upcomingTurn.cumulativeKm];
+                if (followingTurn?.cumulativeKm !== undefined)
+                    targets.push(followingTurn.cumulativeKm);
+                const toWorld =
+                    settings.value.selectedGame === "ats"
+                        ? (p: [number, number]) => convertGeoToAts(p[0], p[1])
+                        : (p: [number, number]) => convertGeoToEts2(p[0], p[1]);
+                const progress = measureTurnProgress(
+                    path,
+                    cache,
+                    bestIndex,
+                    segmentFraction(
+                        truckCoords,
+                        path[bestIndex]!,
+                        path[bestIndex + 1]!,
+                    ),
+                    targets,
+                    toWorld,
+                );
+                nextTurnMeasuredId.value = upcomingTurn.id;
+                nextTurnWorldMetres.value = progress.metresTo[0] ?? Infinity;
+                followingTurnWorldMetres.value =
+                    progress.metresTo[1] ?? Infinity;
+
+                const distKm = progress.kmTo[0] ?? 0;
                 const distRounded = +distKm.toFixed(1);
 
                 nextTurnDistance.value = isNaN(distRounded)
@@ -1247,6 +1444,9 @@ export const useRouteController = (
             }
         } else {
             nextTurnDistance.value = 0;
+            nextTurnWorldMetres.value = Infinity;
+            nextTurnMeasuredId.value = null;
+            followingTurnWorldMetres.value = Infinity;
         }
 
         if (isTruckInYard.value) {
@@ -1312,6 +1512,9 @@ export const useRouteController = (
         clearAlternativeRoutes();
 
         nextTurnDistance.value = 0;
+        nextTurnWorldMetres.value = Infinity;
+        nextTurnMeasuredId.value = null;
+        followingTurnWorldMetres.value = Infinity;
         lastMathPos.value = null;
     }
 
@@ -1325,16 +1528,23 @@ export const useRouteController = (
         isCalculating,
         routeFound,
         currentRoutePath,
+        routeStatsCache,
+        currentRouteIndex,
         isWorkerReady,
         isRouteActive,
         fullRouteDirections,
         nextTurnDistance,
-        routeOptions,
-        selectedRouteMode,
-        waypointList,
-        selectRouteMode,
+        nextTurnWorldMetres,
+        followingTurnWorldMetres,
+        nextTurnMeasuredId,
         initWorkerData,
         destroyWorker,
+        waypointList,
+        pinStop,
+        snapStopInWorker,
+        routeOptions,
+        selectedRouteMode,
+        selectRouteMode,
         removeWaypointAtIndex,
         setupRouteLayer,
         handleMultiRouteCalculation,

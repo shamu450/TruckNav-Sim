@@ -10,7 +10,11 @@ export interface TelemetryUpdate {
 
 export interface GameState {
     gameTime: string;
+    /** Game clock: absolute minutes since 0001-01-01 (same unit as job deadlines). */
+    gameMinutes: number;
     gameConnected: boolean;
+    /** Game paused (Esc menu, map screen): time stands still. */
+    gamePaused: boolean;
     hasInGameMarker: boolean;
     scale: number;
 }

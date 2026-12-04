@@ -22,6 +22,8 @@ export interface SavedJob {
     key: string;
     initialMinutes: number;
     lastRoute: [number, number][] | null;
+    /** Keys ("lng,lat") of stops added by the app; see RouteController. */
+    pinnedStops?: string[];
 }
 
 export interface GameProfile {
@@ -66,6 +68,28 @@ export interface AppSettingsState {
     mapElFontScale: number;
     showBuildings: boolean;
     autoStartNav: boolean;
+    voiceGuidance: boolean;
+    voiceDebug: boolean;
+    voiceWarnSeconds: number;
+    voiceNowSeconds: number;
+    keepHeadphonesAwake: boolean;
+    /** Say "Toll booth ahead" on the route. */
+    voiceTolls: boolean;
+    /** Say "Border checkpoint ahead" / "Entering <country>" on the route. */
+    voiceBorders: boolean;
+    autoRecenterSeconds: number;
+    /** Map taps set a route / add a stop. Remembered across reloads. */
+    mapTapping: boolean;
+    autoSleepStops: boolean;
+    autoFuelStops: boolean;
+    /** Leave out fuel / parking at company garages (owned ones can't be told apart). */
+    skipGarageStations: boolean;
+    sleepBufferMinutes: number;
+    fuelReservePercent: number;
+    /** Read Gelex's Rest Anywhere plugin files (via the desktop app) when present. */
+    gelexSync: boolean;
+    /** With Rest Anywhere: driving time to keep in hand when placing a break/rest stop. */
+    breakBufferMinutes: number;
 }
 
 const DEFAULT_PROFILE: GameProfile = {
@@ -115,6 +139,22 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     routeTimeMode: "game",
     uiScale: 100,
     autoStartNav: false,
+    voiceGuidance: false,
+    voiceDebug: false,
+    voiceWarnSeconds: 20,
+    voiceNowSeconds: 7,
+    keepHeadphonesAwake: true,
+    voiceTolls: false,
+    voiceBorders: false,
+    autoRecenterSeconds: 0,
+    mapTapping: true,
+    autoSleepStops: false,
+    autoFuelStops: false,
+    skipGarageStations: true,
+    sleepBufferMinutes: 60,
+    fuelReservePercent: 25,
+    gelexSync: false,
+    breakBufferMinutes: 15,
     mapElFontScale: 0,
     showBuildings: true,
 };
