@@ -5,6 +5,7 @@
     "scripts": {
         "build": "nuxt build",
         "dev": "nuxt dev",
+        "check": "node checks/run.mjs",
         "generate": "nuxt generate",
         "preview": "nuxt preview",
         "postinstall": "patch-package && nuxt prepare",
