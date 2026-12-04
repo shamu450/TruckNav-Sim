@@ -766,8 +766,10 @@ onMounted(async () => {
                 averageSpeed.value,
                 isInsertMode,
                 false,
-                // Put the tapped stop where the trip is quickest.
-                true,
+                // A stop on the way goes where the trip is quickest, before
+                // the destination. A plain tap with no job sets a new
+                // destination at the end (e.g. finish at a ferry).
+                isInsertMode,
             );
         });
 

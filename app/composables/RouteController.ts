@@ -338,7 +338,7 @@ export const useRouteController = (
     /**
      * The stop list with `stop` put where the whole trip is quickest
      * (shortest, in "shortest" mode), each position routed for real. With
-     * `keepLast` (a job) the delivery stays last. Null: couldn't work it out.
+     * `keepLast` the destination (or delivery) stays last. Null: no result.
      */
     async function bestOrderWithStop(
         stop: [number, number],
@@ -897,9 +897,9 @@ export const useRouteController = (
     ) {
         let tempWaypointLocations: [number, number][] = [];
 
-        // A tapped stop: try it in every position and keep the quickest
-        // trip, so stops don't have to be tapped in driving order. On a
-        // job the delivery stays last.
+        // A stop on the way (Add, or a tap on a job): try it in every
+        // position before the destination and keep the quickest trip,
+        // so stops don't have to be added in driving order.
         if (
             bestOrder &&
             !isResetJobMode &&
@@ -918,7 +918,7 @@ export const useRouteController = (
                     truckHeading,
                     sdkScale,
                     avgSpeed,
-                    hasActiveJob.value,
+                    true,
                 );
             } catch (e) {
                 console.error(`Stop ordering failed: ${e}`);
